@@ -130,18 +130,21 @@ delete operation.
 
 ### Add chores and checklist items
 
-The rotation requires at least as many active chores as there are active
-children. If there are fewer active chores, planning raises an error and the
-week is not generated.
+Only chores classified as **Primary** take part in the weekly rotation. When
+there are fewer active Primary chores than active children, the week is
+generated as a partial plan and the remaining children get no chore.
 
-1. In **Chores**, create a chore with a name, optional description, and
-   **New chore weight (0–10)**. New chores start inactive.
+1. In **Chores**, create a chore with a name, optional description,
+   **New chore weight (0–10)**, and **New chore classification**. New chores
+   start inactive.
 2. Add at least one checklist item. Items are required by default; leave
    **Required** on for steps that must be done, or switch it off for optional
    guidance.
 3. Activate the chore. A chore cannot be activated without an active checklist
    item.
-4. Repeat for each chore that should participate in the rotation.
+4. Repeat for each chore that should participate in the rotation. Choose
+   **Primary** for chores the rotation should schedule, and **Secondary** or
+   **Tertiary** for catalog-only chores.
 
 Each chore has a reward-neutral weight from 0 to 10, defaulting to 1, edited
 with the per-chore **Weight (0–10)** field and saved with **Save chore details**.
@@ -153,11 +156,20 @@ catalog only stores it. Sticker Club v2's mapping is documented in
 [Sticker Club v2](themes.md#sticker-club-v2). Optional checklist items have no
 separate weight.
 
-The rotation uses only active chores and active checklist items. To retire a
-chore, deactivate it. An active chore must be deactivated before its last active
-checklist item can be deactivated or removed. Deletion of a catalog item is
-allowed only when it is not the last active item of an active chore; the
-historical snapshot keeps its label and completion rows.
+Every chore carries a classification. It shows in the chore list and is edited
+with **Classification** in the chore's details, saved with **Save chore
+details**. **Primary** chores are scheduled by the weekly rotation and can be
+claimed for a single day. **Secondary** and **Tertiary** chores are catalog-only:
+administrators classify and manage them, but they are never scheduled or
+assigned. Chores created before classifications existed show as
+**Unclassified**, and an unclassified chore is skipped until an administrator
+classifies it. Unclassified is not treated as Primary.
+
+The rotation uses only active Primary chores and active checklist items. To
+retire a chore, deactivate it. An active chore must be deactivated before its
+last active checklist item can be deactivated or removed. Deletion of a catalog
+item is allowed only when it is not the last active item of an active chore;
+the historical snapshot keeps its label and completion rows.
 
 Checklist order matters: the child sees the immutable snapshot order that was
 captured when the weekly assignment was generated. Reordering later affects the
@@ -179,7 +191,9 @@ or chore. Configure the family and catalog first:
 2. Claim the administrator.
 3. Add every active family member.
 4. Add every chore and its checklist items, then activate the chores.
-5. Confirm there are at least as many active chores as active children.
+5. Confirm every chore that should be scheduled is classified as Primary. Add
+   more Primary chores if there are fewer of them than active children and
+   every child should get one.
 6. Let the Monday rollover run, or generate the current week manually from
    **Weekly assignments**.
 
@@ -432,6 +446,14 @@ is current.
 4. Upgrade in a maintenance window. The backend must be single-instance, so
    there is no rolling backend upgrade.
 
+### After the chore classification upgrade
+
+The migration that adds chore classifications leaves every existing chore
+unclassified. After the upgrade, open **Family & chores** and set the
+**Classification** of each chore. Unclassified chores are skipped by the weekly
+rotation and cannot be claimed, so a catalog that has not been classified
+produces empty or partial weeks until it is.
+
 ### Host process
 
 ```bash
@@ -590,7 +612,8 @@ the tested verification script, are in
 | Readiness 503 after deploy | Migration service/init container failed, database path is wrong, volume is not mounted, or schema is not at head |
 | Manual generation says the rotation anchor is required | A future week was selected before any week had been generated. Generate the current week or an earlier week first |
 | Manual generation is rejected for a week before the rotation anchor | Choose the anchor week or a later week; the anchor is immutable |
-| Manual generation reports insufficient active chores | Activate enough chores so active chores are at least the number of active children, then retry |
+| Some children have no assignment for a week | There are fewer active Primary chores than active children. The week is a partial plan; classify or add more Primary chores to cover them |
+| A chore never appears in the rotation or in the claim list | It is inactive, or it is not classified as Primary. Unclassified chores are skipped until an administrator classifies them |
 | Backend log says "Email delivery is disabled" | Intentional when no email settings are configured. Set the SMTP host and sender to enable email, or leave it disabled |
 | Backend exits with an SMTP configuration error | Set the named `CHORE_TRACKER_*` variables, or remove the SMTP settings to run without email |
 | Rollover keeps failing | Check readiness and logs; preserve the database and retry after the five-minute backoff. Restore only if the database is damaged |

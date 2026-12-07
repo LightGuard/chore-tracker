@@ -80,17 +80,20 @@ def seed_catalog(database_path: Path) -> SimpleNamespace:
             "INSERT INTO family_members (display_name, is_active) VALUES ('Quinn', 0)"
         ).lastrowid
         chores = {}
-        for name, description, weight, is_active in (
-            ("Kitchen", "Cook dinner", 1, 1),
-            ("Yard", "Rake leaves", 1, 1),
-            ("Bathroom", "Scrub the bathroom", 2, 1),
-            ("Garage", "Sweep the garage", 0, 1),
-            ("Storage", "Sort boxes", 1, 0),
+        for name, description, weight, is_active, classification in (
+            ("Kitchen", "Cook dinner", 1, 1, "primary"),
+            ("Yard", "Rake leaves", 1, 1, "primary"),
+            ("Bathroom", "Scrub the bathroom", 2, 1, "primary"),
+            ("Garage", "Sweep the garage", 0, 1, "primary"),
+            ("Storage", "Sort boxes", 1, 0, "primary"),
+            ("Coop", "Clean the coop", 1, 1, "secondary"),
         ):
             chores[name] = connection.execute(
-                """INSERT INTO chores (name, description, weight, is_active)
-                   VALUES (?, ?, ?, ?)""",
-                (name, description, weight, is_active),
+                """INSERT INTO chores (
+                   name, description, weight, is_active, classification
+                )
+                VALUES (?, ?, ?, ?, ?)""",
+                (name, description, weight, is_active, classification),
             ).lastrowid
         for member, chore_name in ((alex, "Kitchen"), (zoe, "Yard")):
             connection.execute(
@@ -329,6 +332,27 @@ def test_successful_claim_creates_an_immutable_one_day_snapshot(tmp_path, monkey
             connection.execute(
                 "SELECT COUNT(*) FROM daily_checklist_completions"
             ).fetchone()[0]
+            == 0
+        )
+
+
+def test_non_primary_chores_are_neither_listed_nor_claimable(tmp_path, monkeypatch):
+    client, database_path = prepare_client(tmp_path, monkeypatch)
+    catalog = seed_catalog(database_path)
+
+    assert "Coop" not in available_names(client, catalog.alex)
+
+    response = client.post(
+        f"/family-members/{catalog.alex}/claimed-chores",
+        json={"chore_id": catalog.chores["Coop"]},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == "Chore is not available to claim"
+
+    with connect(database_path) as connection:
+        assert (
+            connection.execute("SELECT COUNT(*) FROM daily_chore_claims").fetchone()[0]
             == 0
         )
 

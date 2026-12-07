@@ -86,7 +86,9 @@ def test_catalog_requires_admin_session(tmp_path, monkeypatch):
     assert client.get("/chores").status_code == 401
     assert (
         client.post(
-            "/chores", json={"name": "Kitchen"}, headers=admin_headers()
+            "/chores",
+            json={"name": "Kitchen", "classification": "primary"},
+            headers=admin_headers(),
         ).status_code
         == 401
     )
@@ -98,7 +100,11 @@ def test_chore_checklist_crud_activation_and_ordering(tmp_path, monkeypatch):
 
     created = client.post(
         "/chores",
-        json={"name": "Kitchen", "description": "Clean the kitchen"},
+        json={
+            "name": "Kitchen",
+            "description": "Clean the kitchen",
+            "classification": "primary",
+        },
         headers=headers,
     )
     assert created.status_code == 201
@@ -194,9 +200,18 @@ def test_invalid_names_labels_and_partial_reorder_are_rejected(tmp_path, monkeyp
     headers = admin_headers()
 
     assert (
-        client.post("/chores", json={"name": "   "}, headers=headers).status_code == 422
+        client.post(
+            "/chores",
+            json={"name": "   ", "classification": "primary"},
+            headers=headers,
+        ).status_code
+        == 422
     )
-    created = client.post("/chores", json={"name": "Bathroom"}, headers=headers)
+    created = client.post(
+        "/chores",
+        json={"name": "Bathroom", "classification": "primary"},
+        headers=headers,
+    )
     chore_id = created.json()["id"]
     assert (
         client.post(
@@ -234,7 +249,11 @@ def test_catalog_changes_preserve_assignment_snapshots_and_completions(
 ):
     client, database_path = prepare_client(tmp_path, monkeypatch)
     headers = admin_headers()
-    chore = client.post("/chores", json={"name": "Laundry"}, headers=headers).json()
+    chore = client.post(
+        "/chores",
+        json={"name": "Laundry", "classification": "primary"},
+        headers=headers,
+    ).json()
     chore_id = chore["id"]
     item = client.post(
         f"/chores/{chore_id}/checklist-items",
@@ -319,9 +338,11 @@ def test_checklist_items_can_be_created_and_updated_as_optional_or_required(
 ):
     client, database_path = prepare_client(tmp_path, monkeypatch)
     headers = admin_headers()
-    chore_id = client.post("/chores", json={"name": "Kitchen"}, headers=headers).json()[
-        "id"
-    ]
+    chore_id = client.post(
+        "/chores",
+        json={"name": "Kitchen", "classification": "primary"},
+        headers=headers,
+    ).json()["id"]
 
     optional = client.post(
         f"/chores/{chore_id}/checklist-items",
@@ -379,12 +400,18 @@ def test_chore_weight_defaults_validates_and_updates(tmp_path, monkeypatch):
     client, _ = prepare_client(tmp_path, monkeypatch)
     headers = admin_headers()
 
-    defaulted = client.post("/chores", json={"name": "Kitchen"}, headers=headers)
+    defaulted = client.post(
+        "/chores",
+        json={"name": "Kitchen", "classification": "primary"},
+        headers=headers,
+    )
     assert defaulted.status_code == 201
     assert defaulted.json()["weight"] == 1
 
     weighted = client.post(
-        "/chores", json={"name": "Yard", "weight": 7}, headers=headers
+        "/chores",
+        json={"name": "Yard", "weight": 7, "classification": "primary"},
+        headers=headers,
     )
     assert weighted.status_code == 201
     assert weighted.json()["weight"] == 7
@@ -421,7 +448,11 @@ def test_chore_weight_defaults_validates_and_updates(tmp_path, monkeypatch):
     for invalid in (-1, 11, "3", 2.5, True, None):
         response = client.post(
             "/chores",
-            json={"name": "Invalid weight", "weight": invalid},
+            json={
+                "name": "Invalid weight",
+                "weight": invalid,
+                "classification": "primary",
+            },
             headers=headers,
         )
         assert response.status_code == 422, invalid
@@ -434,15 +465,19 @@ def test_service_validates_weight_for_direct_callers(tmp_path, monkeypatch):
     )
 
     for value in (0, 10):
-        chore = service.create_chore(f"Chore {value}", "", False, value)
+        chore = service.create_chore(
+            f"Chore {value}", "", False, value, classification="primary"
+        )
         assert chore["weight"] == value
 
     for invalid in (-1, 11, 2.5, True, "3"):
         with pytest.raises(ManagementError) as error:
-            service.create_chore("Invalid weight", "", False, invalid)
+            service.create_chore(
+                "Invalid weight", "", False, invalid, classification="primary"
+            )
         assert error.value.code == "invalid_weight"
 
-    chore = service.create_chore("Mutable weight", "", False)
+    chore = service.create_chore("Mutable weight", "", False, classification="primary")
     assert chore["weight"] == 1
     for invalid in (-1, 11, 2.5, True, "3"):
         with pytest.raises(ManagementError) as error:

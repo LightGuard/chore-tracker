@@ -102,8 +102,10 @@ def seed_catalog(
         for name, description, label in chores:
             chore_id = connection.execute(
                 """
-                INSERT INTO chores (name, description, is_active)
-                VALUES (?, ?, 1)
+                INSERT INTO chores (
+                    name, description, is_active, classification
+                )
+                VALUES (?, ?, 1, 'primary')
                 """,
                 (name, description),
             ).lastrowid
@@ -251,7 +253,9 @@ def test_generation_rejects_a_week_before_the_anchor(tmp_path, monkeypatch):
     assert count(database_path, "weekly_assignment_generations") == 1
 
 
-def test_generation_reports_insufficient_active_chores(tmp_path, monkeypatch):
+def test_generation_assigns_available_chores_when_children_outnumber_them(
+    tmp_path, monkeypatch
+):
     client, database_path = prepare_client(tmp_path, monkeypatch)
     seed_catalog(
         database_path,
@@ -261,10 +265,18 @@ def test_generation_reports_insufficient_active_chores(tmp_path, monkeypatch):
 
     response = generate(client, CURRENT_WEEK)
 
-    assert response.status_code == 409
-    assert "require at least" in response.json()["detail"]
-    assert count(database_path, "weekly_assignment_generations") == 0
-    assert count(database_path, "assignment_rotation_state") == 0
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["assignment_count"] == 1
+    assert [
+        assignment["family_member_name"] for assignment in payload["assignments"]
+    ] == ["Alex"]
+    assert [assignment["chore_name"] for assignment in payload["assignments"]] == [
+        "Bathroom"
+    ]
+    assert count(database_path, "weekly_assignments") == 1
+    assert count(database_path, "weekly_assignment_generations") == 1
+    assert count(database_path, "assignment_rotation_state") == 1
 
 
 def test_generation_validates_the_week_body_and_date_range(tmp_path, monkeypatch):

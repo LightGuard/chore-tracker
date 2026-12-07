@@ -62,7 +62,7 @@ def test_fresh_database_is_created_entirely_by_migrations(tmp_path) -> None:
         revision = connection.execute(
             "SELECT version_num FROM alembic_version"
         ).fetchone()["version_num"]
-        assert revision == "0013_claim_completions"
+        assert revision == "0014_chore_classifications"
 
 
 def test_upgrade_from_prior_revision_preserves_existing_rows(tmp_path) -> None:
@@ -1199,3 +1199,78 @@ def test_daily_chore_claims_are_unique_per_chore_day_and_immutable(tmp_path) -> 
             )
         }
         assert "daily_chore_claims" not in tables
+
+
+def test_chore_classifications_are_added_without_classifying_existing_chores(
+    tmp_path,
+) -> None:
+    database_path = tmp_path / "chore-classifications.db"
+    config = migration_config(database_path)
+    command.upgrade(config, "0013_claim_completions")
+
+    with read_connection(database_path) as connection:
+        connection.execute("INSERT INTO family_members (display_name) VALUES ('Alex')")
+        connection.execute(
+            "INSERT INTO chores (name, description) VALUES ('Kitchen', 'Clean')"
+        )
+        connection.execute(
+            """
+            INSERT INTO weekly_assignments (
+                family_member_id, chore_id, week_start, week_end,
+                chore_name_snapshot, chore_description_snapshot
+            )
+            VALUES (1, 1, '2026-11-16', '2026-11-22', 'Kitchen', 'Clean')
+            """
+        )
+
+    command.upgrade(config, "head")
+
+    with read_connection(database_path) as connection:
+        chore = connection.execute(
+            "SELECT name, classification FROM chores WHERE id = 1"
+        ).fetchone()
+        assignment = connection.execute(
+            """
+            SELECT chore_name_snapshot, chore_description_snapshot
+            FROM weekly_assignments WHERE id = 1
+            """
+        ).fetchone()
+        revision = connection.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchone()["version_num"]
+        assert chore["name"] == "Kitchen"
+        assert chore["classification"] is None
+        assert dict(assignment) == {
+            "chore_name_snapshot": "Kitchen",
+            "chore_description_snapshot": "Clean",
+        }
+        assert revision == "0014_chore_classifications"
+
+        connection.execute("UPDATE chores SET classification = 'primary' WHERE id = 1")
+        try:
+            connection.execute(
+                "INSERT INTO chores (name, classification) VALUES ('Invalid', 'urgent')"
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("unknown chore classifications must be rejected")
+
+    fresh_path = tmp_path / "fresh-classifications.db"
+    command.upgrade(migration_config(fresh_path), "head")
+
+    with read_connection(fresh_path) as connection:
+        columns = {
+            row["name"]: row for row in connection.execute("PRAGMA table_info(chores)")
+        }
+        assert "classification" in columns
+        assert columns["classification"]["notnull"] == 0
+        assert columns["classification"]["dflt_value"] is None
+
+        connection.execute(
+            "INSERT INTO chores (name, description) VALUES ('Kitchen', 'Clean')"
+        )
+        chore = connection.execute(
+            "SELECT classification FROM chores WHERE id = 1"
+        ).fetchone()
+        assert chore["classification"] is None

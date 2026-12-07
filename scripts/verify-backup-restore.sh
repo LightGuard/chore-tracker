@@ -64,8 +64,11 @@ with connect(database_path) as connection:
             (member,),
         ).lastrowid
     for name, description, checklist in chores:
+        # Only primary chores take part in the weekly rotation, so the seeded
+        # catalog has to be classified for the rotation to assign anything.
         chore_id = connection.execute(
-            "INSERT INTO chores (name, description, is_active) VALUES (?, ?, 1)",
+            "INSERT INTO chores (name, description, is_active, classification)"
+            " VALUES (?, ?, 1, 'primary')",
             (name, description),
         ).lastrowid
         for position, label in enumerate(checklist):

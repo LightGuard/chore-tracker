@@ -105,9 +105,9 @@ assignment, and HTTP 409 when the profile exists but is inactive.
 GET /family-members/{family_member_id}/available-chores
 ```
 
-Returns the active chores the selected child can claim for the current local day
-in `CHORE_TRACKER_REPORT_TIMEZONE`, ordered by case-insensitive name and then
-ID:
+Returns the active Primary chores the selected child can claim for the current
+local day in `CHORE_TRACKER_REPORT_TIMEZONE`, ordered by case-insensitive name
+and then ID. Secondary, Tertiary, and unclassified chores are never listed.
 
 ```json
 {
@@ -133,8 +133,9 @@ ID:
 
 A chore is available in either of two cases:
 
-- It is active, no weekly assignment for that Monday-Sunday week names it, and
-  nobody has claimed it for that date. `assigned_to` is `null` for these chores.
+- It is an active Primary chore, no weekly assignment for that Monday-Sunday
+  week names it, and nobody has claimed it for that date. `assigned_to` is
+  `null` for these chores.
 - From **20:00 local time** until the end of the day, it is also available when
   a weekly assignment for this week names it for a **different active child**,
   that chore has **not been done today**, and nobody has claimed it for that
@@ -204,6 +205,8 @@ losing request returns HTTP 409 with one of:
 - `Chore is already assigned for this week` (including a takeover attempted
   before 20:00 or of the child's own chore)
 - `Chore is not active`
+- `Chore is not available to claim` (the chore is Secondary, Tertiary, or
+  unclassified)
 - `Chore has already been claimed for this day`
 - `Chore has already been completed today` (the takeover chore was finished
   before the claim completed)
@@ -681,7 +684,7 @@ same-origin check.
 | `GET` | `/chores` | List chores with ordered checklist items |
 | `POST` | `/chores` | Create an inactive chore |
 | `GET` | `/chores/{chore_id}` | Read one chore |
-| `PATCH` | `/chores/{chore_id}` | Update name, description, weight, or active state |
+| `PATCH` | `/chores/{chore_id}` | Update name, description, weight, classification, or active state |
 | `POST` | `/chores/{chore_id}/checklist-items` | Add a checklist item |
 | `PATCH` | `/chores/{chore_id}/checklist-items/{item_id}` | Update label or active state |
 | `DELETE` | `/chores/{chore_id}/checklist-items/{item_id}` | Delete a checklist item |
@@ -693,9 +696,13 @@ Create body:
 {
   "name": "Kitchen",
   "description": "Reset the kitchen after dinner",
-  "weight": 2
+  "weight": 2,
+  "classification": "primary"
 }
 ```
+
+`classification` is required on create and must be `primary`, `secondary`, or
+`tertiary`.
 
 New chores are always created inactive. A chore cannot be activated until it has
 at least one active checklist item, and an active chore must be deactivated
@@ -731,8 +738,9 @@ label and completion history remain. There is no chore delete operation;
 deactivate instead.
 
 Status codes: unknown chore or item 404; invalid/blank/too-long values,
-invalid weight values, duplicate or incomplete order 422; activation without an
-active item 422; removing the last active item from an active chore 409.
+invalid weight values, invalid classification values, duplicate or incomplete
+order 422; activation without an active item 422; removing the last active item
+from an active chore 409.
 
 ### Chore weight
 
@@ -755,6 +763,28 @@ Every chore carries a reward-neutral weight:
   is responsible for mapping the shared weight to its own reward system; this
   domain only stores and returns the value. Sticker Club's mapping lives in
   [Sticker Club v2](themes.md#sticker-club-v2).
+
+### Chore classification
+
+Every chore carries one of three classifications:
+
+- `primary` chores take part in the weekly assignment rotation and in one-day
+  chore claims.
+- `secondary` and `tertiary` chores are catalog-only. They are never scheduled
+  or assigned.
+
+`POST /chores` requires `classification`; `PATCH /chores/{chore_id}` accepts it
+to change a chore's tier. Chore create, list, get, and update responses include
+`classification`. Any value other than `primary`, `secondary`, or `tertiary`
+is rejected with HTTP 422.
+
+`classification` is `null` for a chore that was never classified, which
+includes every chore created before classifications existed. A `null`
+classification is not treated as `primary`: an unclassified chore is excluded
+from the weekly rotation and from one-day claims until it is classified.
+Changing a classification never rewrites an existing weekly assignment; it
+affects only the weeks generated after the change. See
+[chore classifications](weekly-rotation.md#chore-classifications).
 
 ## Administrator assignment-generation endpoints
 
@@ -805,6 +835,12 @@ An existing week returns HTTP 200 with the same shape and
 Each assignment echoes the chore weight snapshot captured for that week. Weight
 changes made after generation affect later weeks only.
 
+Only Primary chores are eligible for the rotation. When there are fewer eligible
+chores than active children, the week is generated as a partial plan: the
+children beyond the available chores receive no assignment, and
+`assignment_count` is smaller than the number of active children. Generation
+does not fail because the catalog is too small.
+
 Manual generation never creates a weekly report and never advances
 `weekly_rollover_state`. When the rollover later reaches that week, it reuses the
 existing assignments and still generates the report for the preceding week.
@@ -816,9 +852,8 @@ anchor exists, past and future weeks at or after the anchor are accepted.
 Weeks before the anchor are rejected.
 
 Status codes: unauthenticated 401; untrusted origin 403; a future week before
-the anchor exists, a week before the anchor, or insufficient active chores 409;
-invalid date, extra fields, or a date whose week would exceed the supported
-calendar range 422.
+the anchor exists or a week before the anchor 409; invalid date, extra fields,
+or a date whose week would exceed the supported calendar range 422.
 
 ## Weekly report endpoints
 

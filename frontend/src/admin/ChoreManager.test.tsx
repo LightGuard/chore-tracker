@@ -47,10 +47,23 @@ const INITIAL_CHORES: ManagedChore[] = [
     description: "Clean the kitchen.",
     weight: 2,
     is_active: true,
+    classification: "primary",
     checklist_items: [
       { id: 11, label: "Sweep floor", position: 0, is_active: true, is_required: true },
       { id: 12, label: "Wipe counters", position: 1, is_active: true, is_required: true },
     ],
+  },
+];
+
+const UNCLASSIFIED_CHORES: ManagedChore[] = [
+  {
+    id: 7,
+    name: "Attic",
+    description: "Sort the attic boxes.",
+    weight: 1,
+    is_active: true,
+    classification: null,
+    checklist_items: [],
   },
 ];
 
@@ -78,6 +91,7 @@ describe("chore manager", () => {
           description: body.description,
           weight: body.weight ?? 1,
           is_active: false,
+          classification: body.classification ?? null,
           checklist_items: [],
         };
         chores = [...chores, created];
@@ -367,13 +381,15 @@ describe("chore manager", () => {
         return jsonResponse(chores);
       }
       if (url.endsWith("/chores") && method === "POST") {
-        posted = JSON.parse(String(init?.body));
+        const body = JSON.parse(String(init?.body));
+        posted = body;
         const created: ManagedChore = {
           id: 2,
           name: "Garage",
           description: "",
           weight: 1,
           is_active: false,
+          classification: body.classification ?? null,
           checklist_items: [],
         };
         chores = [...chores, created];
@@ -394,7 +410,161 @@ describe("chore manager", () => {
       name: "Garage",
       description: "",
       weight: 1,
+      classification: "primary",
     });
+  });
+
+  it("creates a chore with the chosen classification", async () => {
+    let posted: unknown = null;
+    let chores: ManagedChore[] = JSON.parse(JSON.stringify(INITIAL_CHORES));
+    installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(chores);
+      }
+      if (url.endsWith("/chores") && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        posted = body;
+        const created: ManagedChore = {
+          id: 2,
+          name: body.name,
+          description: body.description,
+          weight: body.weight,
+          is_active: false,
+          classification: body.classification,
+          checklist_items: [],
+        };
+        chores = [...chores, created];
+        return jsonResponse(created, 201);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("heading", { name: "Kitchen" });
+
+    fireEvent.change(screen.getByLabelText("New chore name"), {
+      target: { value: "Garage" },
+    });
+    fireEvent.change(screen.getByLabelText("New chore classification"), {
+      target: { value: "secondary" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create chore" }));
+
+    await screen.findByRole("article", { name: "Chore Garage" });
+    expect(posted).toEqual({
+      name: "Garage",
+      description: "",
+      weight: 1,
+      classification: "secondary",
+    });
+  });
+
+  it("saves a changed classification with the chore details", async () => {
+    const chores: ManagedChore[] = JSON.parse(JSON.stringify(INITIAL_CHORES));
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(chores);
+      }
+      const choreIdMatch = url.match(/\/chores\/(\d+)$/);
+      if (choreIdMatch && method === "PATCH") {
+        const chore = chores.find(
+          (entry) => entry.id === Number(choreIdMatch[1]),
+        );
+        if (!chore) return jsonResponse({ detail: "Not found" }, 404);
+        Object.assign(chore, JSON.parse(String(init?.body)));
+        return jsonResponse(chore);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    const kitchen = await screen.findByRole("article", { name: "Chore Kitchen" });
+    fireEvent.change(within(kitchen).getByLabelText("Classification"), {
+      target: { value: "tertiary" },
+    });
+    fireEvent.click(
+      within(kitchen).getByRole("button", { name: "Save chore details" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/chores/1") &&
+            init?.method === "PATCH" &&
+            JSON.parse(String(init.body)).classification === "tertiary",
+        ),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(
+        within(kitchen).getByLabelText("Classification"),
+      ).toHaveValue("tertiary"),
+    );
+  });
+
+  it("classifies a chore that was never classified", async () => {
+    const chores: ManagedChore[] = JSON.parse(JSON.stringify(UNCLASSIFIED_CHORES));
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(chores);
+      }
+      const choreIdMatch = url.match(/\/chores\/(\d+)$/);
+      if (choreIdMatch && method === "PATCH") {
+        const chore = chores.find(
+          (entry) => entry.id === Number(choreIdMatch[1]),
+        );
+        if (!chore) return jsonResponse({ detail: "Not found" }, 404);
+        Object.assign(chore, JSON.parse(String(init?.body)));
+        return jsonResponse(chore);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    const attic = await screen.findByRole("article", { name: "Chore Attic" });
+    expect(within(attic).getByText("Unclassified")).toBeInTheDocument();
+
+    fireEvent.change(within(attic).getByLabelText("Classification"), {
+      target: { value: "primary" },
+    });
+    fireEvent.click(
+      within(attic).getByRole("button", { name: "Save chore details" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/chores/7") &&
+            init?.method === "PATCH" &&
+            JSON.parse(String(init.body)).classification === "primary",
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("marks chores without a classification as unclassified", async () => {
+    installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(UNCLASSIFIED_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+
+    const attic = await screen.findByRole("article", { name: "Chore Attic" });
+    expect(within(attic).getByText("Unclassified")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /left out of the weekly rotation until an administrator classifies it/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows the API weight validation error", async () => {

@@ -6,18 +6,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 
-
-class InsufficientActiveChoresError(ValueError):
-    """Raised when active chores cannot cover every active family member."""
-
-    def __init__(self, family_member_count: int, chore_count: int) -> None:
-        self.family_member_count = family_member_count
-        self.chore_count = chore_count
-        super().__init__(
-            "Cannot generate weekly assignments: "
-            f"{family_member_count} active family members require at least "
-            f"{family_member_count} active chores; found {chore_count}."
-        )
+from chore_tracker.application.services.chore_classification import (
+    ChoreClassification,
+)
 
 
 class WeekBeforeRotationAnchorError(ValueError):
@@ -49,6 +40,7 @@ class RotationChore:
     id: int
     name: str
     is_active: bool = True
+    classification: ChoreClassification | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,8 +64,14 @@ def plan_weekly_assignments(
 ) -> tuple[WeeklyAssignmentPlan, ...]:
     """Plan one deterministic weekly assignment set.
 
-    Active members and chores are ordered by case-insensitive display name/name,
-    then by database ID. Each week advances the starting chore by one position.
+    Active members and eligible chores are ordered by case-insensitive display
+    name/name, then by database ID. Each week advances the starting chore by
+    one position.
+
+    Only Primary chores are eligible. Each child receives at most one Primary
+    chore, and each Primary chore is assigned to at most one child. When there
+    are fewer eligible chores than active children, the remaining children
+    receive no chore for that week.
     """
     if week_start.weekday() != 0:
         raise ValueError("week_start must be a Monday")
@@ -86,22 +84,24 @@ def plan_weekly_assignments(
         (member for member in family_members if member.is_active),
         key=lambda member: (member.display_name.casefold(), member.id),
     )
-    active_chores = sorted(
-        (chore for chore in chores if chore.is_active),
+    eligible_chores = sorted(
+        (
+            chore
+            for chore in chores
+            if chore.is_active and chore.classification is ChoreClassification.PRIMARY
+        ),
         key=lambda chore: (chore.name.casefold(), chore.id),
     )
 
-    if not active_members:
+    if not active_members or not eligible_chores:
         return ()
-    if len(active_chores) < len(active_members):
-        raise InsufficientActiveChoresError(len(active_members), len(active_chores))
 
     week_index = (week_start - first_week_start).days // 7
-    chore_count = len(active_chores)
+    chore_count = len(eligible_chores)
     return tuple(
         WeeklyAssignmentPlan(
             family_member_id=member.id,
-            chore_id=active_chores[(week_index + index) % chore_count].id,
+            chore_id=eligible_chores[(week_index + index) % chore_count].id,
         )
-        for index, member in enumerate(active_members)
+        for index, member in enumerate(active_members[:chore_count])
     )

@@ -4,6 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Protocol
 
+from chore_tracker.application.services.chore_classification import (
+    CLASSIFICATION_VALUES,
+    ChoreClassification,
+)
+
 CHORE_WEIGHT_MIN = 0
 CHORE_WEIGHT_MAX = 10
 DEFAULT_CHORE_WEIGHT = 1
@@ -28,7 +33,7 @@ class ManagementPersistence(Protocol):
     ) -> dict[str, Any] | None: ...
     def list_chores(self) -> list[dict[str, Any]]: ...
     def create_chore(
-        self, name: str, description: str, weight: int
+        self, name: str, description: str, weight: int, classification: str
     ) -> dict[str, Any]: ...
     def get_chore(self, chore_id: int) -> dict[str, Any] | None: ...
     def update_chore(
@@ -78,6 +83,17 @@ class FamilyChoreManagementService:
         return value
 
     @staticmethod
+    def _classification(value: Any) -> str:
+        """Return the stored value of a valid classification."""
+        try:
+            return ChoreClassification(value).value
+        except ValueError:
+            raise ManagementError(
+                "invalid_classification",
+                "Classification must be one of " + ", ".join(CLASSIFICATION_VALUES),
+            ) from None
+
+    @staticmethod
     def _changes(changes: dict[str, Any]) -> None:
         if not changes:
             raise ManagementError("empty_update", "At least one field is required")
@@ -125,16 +141,22 @@ class FamilyChoreManagementService:
         description: str,
         is_active: bool,
         weight: int = DEFAULT_CHORE_WEIGHT,
+        *,
+        classification: str,
     ) -> dict[str, Any]:
         cleaned_name = self._clean(name, "Name", 200)
         validated_weight = self._weight(weight)
+        validated_classification = self._classification(classification)
         if is_active:
             raise ManagementError(
                 "chore_requires_checklist",
                 "A chore must have an active checklist item before it can be activated",
             )
         return self._persistence.create_chore(
-            cleaned_name, description.strip(), validated_weight
+            cleaned_name,
+            description.strip(),
+            validated_weight,
+            validated_classification,
         )
 
     def get_chore(self, chore_id: int) -> dict[str, Any]:
@@ -151,6 +173,8 @@ class FamilyChoreManagementService:
             changes["description"] = changes["description"].strip()
         if "weight" in changes:
             changes["weight"] = self._weight(changes["weight"])
+        if "classification" in changes:
+            changes["classification"] = self._classification(changes["classification"])
         chore = self._persistence.update_chore(chore_id, changes)
         if chore is None:
             raise ManagementError("chore_missing", "Chore was not found")

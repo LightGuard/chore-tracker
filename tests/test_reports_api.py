@@ -154,8 +154,10 @@ def seed_reports(database_path: Path) -> tuple[WeeklyReport, WeeklyReport]:
         ]
         chore_id = connection.execute(
             """
-            INSERT INTO chores (name, description, is_active)
-            VALUES ('Kitchen', 'Clean the kitchen', 1)
+            INSERT INTO chores (
+                name, description, is_active, classification
+            )
+            VALUES ('Kitchen', 'Clean the kitchen', 1, 'primary')
             """
         ).lastrowid
         item_ids = [

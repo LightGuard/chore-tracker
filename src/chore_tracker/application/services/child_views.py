@@ -66,6 +66,11 @@ class ChoreAlreadyAssigned(ChildViewError):
     detail = "Chore is already assigned for this week"
 
 
+class ChoreNotClaimable(ChildViewError):
+    status_code = 409
+    detail = "Chore is not available to claim"
+
+
 class ChoreAlreadyClaimed(ChildViewError):
     status_code = 409
     detail = "Chore has already been claimed for this day"
@@ -180,6 +185,8 @@ class ChildViewsService:
             raise ChoreNotFound
         if result.get("chore_inactive"):
             raise ChoreInactive
+        if result.get("chore_not_claimable"):
+            raise ChoreNotClaimable
         if result.get("assignment_exists"):
             raise ChoreAlreadyAssigned
         if result.get("chore_already_done"):

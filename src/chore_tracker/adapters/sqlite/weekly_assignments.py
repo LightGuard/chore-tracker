@@ -6,6 +6,9 @@ from datetime import date
 from pathlib import Path
 
 from chore_tracker.adapters.sqlite import transaction
+from chore_tracker.application.services.chore_classification import (
+    parse_classification,
+)
 from chore_tracker.application.services.weekly_assignment_generation import (
     AssignmentChecklistSnapshot,
     WeeklyAssignment,
@@ -131,10 +134,13 @@ class SQLiteWeeklyAssignmentPersistence:
             ]
             chores = [
                 RotationChore(
-                    id=row["id"], name=row["name"], is_active=bool(row["is_active"])
+                    id=row["id"],
+                    name=row["name"],
+                    is_active=bool(row["is_active"]),
+                    classification=parse_classification(row["classification"]),
                 )
                 for row in connection.execute(
-                    """SELECT id, name, is_active FROM chores
+                    """SELECT id, name, is_active, classification FROM chores
                        WHERE is_active = 1 ORDER BY name COLLATE NOCASE, id"""
                 ).fetchall()
             ]

@@ -254,6 +254,7 @@ test.describe.serial("administrator passkey and management flow", () => {
       (chore: { name: string }) => chore.name === "Garage",
     );
     expect(savedGarage.is_active).toBe(true);
+    expect(savedGarage.classification).toBe("primary");
     expect(
       savedGarage.checklist_items.map((item: { label: string }) => item.label),
     ).toEqual(["Organize shelves", "Sweep and wash garage floor"]);
