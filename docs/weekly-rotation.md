@@ -10,12 +10,31 @@ be recalculated for every week. The scheduled rollover generates week `W` with
 described in [Manual generation](#manual-generation).
 
 A week is identified by its Monday week_start. Assignment generation is
-deterministic for the same active family members, active chores, week start,
+deterministic for the same active family members, eligible chores, week start,
 and rotation anchor.
+
+## Chore classifications
+
+Every chore carries one of three classifications:
+
+- **Primary** chores take part in the weekly assignment rotation and in
+  one-day chore claims.
+- **Secondary** and **Tertiary** chores are catalog-only. Administrators
+  classify and manage them, but they are never scheduled or assigned.
+
+Chores created before classifications existed have no classification. The
+migration that adds the column does not set one, so a pre-existing chore stays
+unclassified instead of silently becoming Primary. An unclassified chore is
+excluded from the rotation and from one-day claims until an administrator
+classifies it.
+
+Changing a classification never rewrites an existing weekly assignment. The
+new classification applies to the weeks generated after the change.
 
 ## Stable ordering
 
-Only active family members and active chores participate. Family members are
+Only active family members and eligible chores participate. A chore is
+eligible when it is active and classified as Primary. Family members are
 ordered by display_name using case-insensitive comparison, then by ascending
 database ID. Chores are ordered by name using case-insensitive comparison,
 then by ascending database ID. IDs break ties, including names that differ only
@@ -23,25 +42,27 @@ by case.
 
 ## Assignment algorithm
 
-Let N be the number of active family members, M the number of active chores,
-W the number of whole weeks since the rotation anchor, and i a family member's
-zero-based position in stable member order.
+Let N be the number of active family members, M the number of eligible
+(Primary) chores, W the number of whole weeks since the rotation anchor, and i
+a family member's zero-based position in stable member order.
 
-When N is greater than zero, generation requires M >= N. The assigned chore
-position for member i is:
+The assigned chore position for member i is:
 
     (W + i) modulo M
 
-This gives every active child exactly one chore and never assigns the same chore
-to two children in the same week. When there are more chores than children,
-remaining chores are unassigned for that week. The starting position advances
-by one chore each week, so the unassigned chores enter the rotation over time.
-When counts are equal, every child advances to the next chore each week.
+Each active child receives at most one Primary chore, and each Primary chore is
+assigned to at most one child in the same week. When there are more eligible
+chores than children, remaining chores are unassigned for that week. The
+starting position advances by one chore each week, so the unassigned chores
+enter the rotation over time. When the counts are equal, every child advances
+to the next chore each week.
 
-If there are no active family members, the plan is empty. If there are fewer
-active chores than active family members, planning raises
-InsufficientActiveChoresError. It does not return a partial plan or silently
-reuse chores.
+When M is less than N, generation still succeeds with a partial plan: the
+children beyond the available chores receive no chore for that week. Planning
+does not fail because the catalog is too small, and it never assigns the same
+chore to two children or reuses a chore inside one week.
+
+If there are no active family members or no eligible chores, the plan is empty.
 
 ## Manual generation
 
@@ -74,8 +95,11 @@ the preceding week.
 
 Family-member and chore activation changes affect the next generated weekly
 plan. Chore weight edits behave the same way: the weight captured at generation
-stays with that week, and a new weight applies to the next generated week. They
-do not cause an already-started week's assignments to be regenerated. Weekly
+stays with that week, and a new weight applies to the next generated week.
+Classification changes behave the same way: a chore's classification applies
+from the next generated week, and existing assignments keep the chore they were
+generated with. None of these changes cause an already-started week's
+assignments to be regenerated. Weekly
 assignment rows and their checklist snapshots are historical records: the
 assignment row keeps the chore weight captured at generation, and each item
 keeps its required/optional flag. The database's immutable-history constraints
@@ -87,10 +111,12 @@ must be retained rather than replaced when a week is already generated.
 
 ## One-day claims
 
-A child can claim an active chore that the rotation did not assign for the
-current Monday-Sunday week, for the current local date only. A claim creates an
-immutable one-day record outside `weekly_assignments`; it never adds, replaces,
-or regenerates a weekly assignment and never moves the rotation anchor.
+A child can claim an active Primary chore that the rotation did not assign
+for the current Monday-Sunday week, for the current local date only. Secondary,
+Tertiary, and unclassified chores are never offered and never claimed. A claim
+creates an immutable one-day record outside `weekly_assignments`; it never
+adds, replaces, or regenerates a weekly assignment and never moves the rotation
+anchor.
 Availability is evaluated per local date, so a claimed chore is no longer
 available for that date but can be claimed again on a later date while it
 remains unassigned for the week.

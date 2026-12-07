@@ -164,6 +164,7 @@ class SQLiteChildViewsPersistence:
                              chore.weight, NULL AS assigned_to
                       FROM chores AS chore
                       WHERE chore.is_active = 1
+                        AND chore.classification = 'primary'
                         AND NOT EXISTS (
                           SELECT 1 FROM weekly_assignments AS assignment
                           WHERE assignment.chore_id = chore.id
@@ -184,6 +185,7 @@ class SQLiteChildViewsPersistence:
                         ON member.id = assignment.family_member_id
                       WHERE :after_20 = 1
                         AND chore.is_active = 1
+                        AND chore.classification = 'primary'
                         AND assignment.week_start = :week_start
                         AND assignment.family_member_id != :family_member_id
                         AND member.is_active = 1
@@ -259,7 +261,7 @@ class SQLiteChildViewsPersistence:
             if status == "inactive":
                 return {"inactive": True}
             chore = connection.execute(
-                """SELECT name, description, weight, is_active
+                """SELECT name, description, weight, is_active, classification
                    FROM chores WHERE id = ?""",
                 (chore_id,),
             ).fetchone()
@@ -267,6 +269,8 @@ class SQLiteChildViewsPersistence:
                 return {"chore_missing": True}
             if not chore["is_active"]:
                 return {"chore_inactive": True}
+            if chore["classification"] != "primary":
+                return {"chore_not_claimable": True}
             assigned = connection.execute(
                 """SELECT assignment.id, assignment.family_member_id,
                           member.is_active AS owner_active

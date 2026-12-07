@@ -14,12 +14,15 @@ export type ManagedChecklistItem = {
   is_required: boolean;
 };
 
+export type ChoreClassification = "primary" | "secondary" | "tertiary";
+
 export type ManagedChore = {
   id: number;
   name: string;
   description: string;
   weight: number;
   is_active: boolean;
+  classification: ChoreClassification | null;
   checklist_items: ManagedChecklistItem[];
 };
 
@@ -62,6 +65,7 @@ export function createChore(args: {
   name: string;
   description: string;
   weight: number;
+  classification: ChoreClassification;
 }): Promise<ManagedChore> {
   return apiRequest<ManagedChore>("/chores", {
     method: "POST",
@@ -76,6 +80,7 @@ export function updateChore(
     description?: string;
     weight?: number;
     is_active?: boolean;
+    classification?: ChoreClassification;
   },
 ): Promise<ManagedChore> {
   return apiRequest<ManagedChore>(`/chores/${choreId}`, {

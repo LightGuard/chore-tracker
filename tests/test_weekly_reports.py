@@ -64,8 +64,10 @@ def _seed_catalog(
         for name, description, checklist_items in chores:
             chore_id = connection.execute(
                 """
-                INSERT INTO chores (name, description, is_active)
-                VALUES (?, ?, 1)
+                INSERT INTO chores (
+                    name, description, is_active, classification
+                )
+                VALUES (?, ?, 1, 'primary')
                 """,
                 (name, description),
             ).lastrowid

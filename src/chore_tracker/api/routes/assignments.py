@@ -16,7 +16,6 @@ from chore_tracker.application.services.weekly_assignment_generation import (
     WeeklyAssignmentGenerationService,
 )
 from chore_tracker.application.services.weekly_rotation import (
-    InsufficientActiveChoresError,
     WeekBeforeRotationAnchorError,
 )
 
@@ -105,10 +104,6 @@ def generate_assignments(
             status_code=status.HTTP_409_CONFLICT, detail=str(error)
         ) from error
     except WeekBeforeRotationAnchorError as error:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=str(error)
-        ) from error
-    except InsufficientActiveChoresError as error:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail=str(error)
         ) from error

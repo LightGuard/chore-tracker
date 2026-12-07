@@ -6,6 +6,7 @@ import {
   Card,
   FormControl,
   Loader,
+  Select,
   Switch,
   Text,
   TextArea,
@@ -22,6 +23,7 @@ import {
   reorderChecklist,
   updateChecklistItem,
   updateChore,
+  type ChoreClassification,
   type ManagedChecklistItem,
   type ManagedChore,
 } from "./api";
@@ -39,6 +41,24 @@ const CHORE_WEIGHT_MAX = 10;
 const CHORE_WEIGHT_ERROR =
   `Weight must be a whole number between ${CHORE_WEIGHT_MIN} ` +
   `and ${CHORE_WEIGHT_MAX}.`;
+
+const CLASSIFICATION_OPTIONS: { value: ChoreClassification; label: string }[] = [
+  { value: "primary", label: "Primary" },
+  { value: "secondary", label: "Secondary" },
+  { value: "tertiary", label: "Tertiary" },
+];
+
+function isChoreClassification(value: string): value is ChoreClassification {
+  return CLASSIFICATION_OPTIONS.some((option) => option.value === value);
+}
+
+function classificationLabel(classification: ChoreClassification | null): string {
+  if (!classification) return "Unclassified";
+  return (
+    CLASSIFICATION_OPTIONS.find((option) => option.value === classification)?.label ??
+    "Unclassified"
+  );
+}
 
 function parseWeight(raw: string): number | null {
   const trimmed = raw.trim();
@@ -59,6 +79,9 @@ export function ChoreManager({ onSessionExpired }: Props) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [weight, setWeight] = useState("1");
+  const [classification, setClassification] = useState<ChoreClassification>(
+    "primary",
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -115,6 +138,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
         name: cleaned,
         description: description.trim(),
         weight: parsedWeight,
+        classification,
       });
       setName("");
       setDescription("");
@@ -124,7 +148,12 @@ export function ChoreManager({ onSessionExpired }: Props) {
 
   async function saveChore(
     chore: ManagedChore,
-    changes: { name: string; description: string; weight: string },
+    changes: {
+      name: string;
+      description: string;
+      weight: string;
+      classification: string;
+    },
   ) {
     const cleaned = changes.name.trim();
     if (!cleaned) {
@@ -136,11 +165,15 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setError(CHORE_WEIGHT_ERROR);
       return;
     }
+    const nextClassification = isChoreClassification(changes.classification)
+      ? changes.classification
+      : null;
     await run(() =>
       updateChore(chore.id, {
         name: cleaned,
         description: changes.description.trim(),
         weight: parsedWeight,
+        ...(nextClassification ? { classification: nextClassification } : {}),
       }),
     );
   }
@@ -224,7 +257,10 @@ export function ChoreManager({ onSessionExpired }: Props) {
           <Text color="neutral-faded">
             New chores start inactive. Add at least one active checklist item
             before activating a chore. Mark an item optional when it is guidance
-            rather than required for daily completion. Catalog edits never
+            rather than required for daily completion. Primary chores join the
+            weekly rotation; secondary and tertiary chores stay in the catalog
+            only. A chore marked Unclassified is left out of the weekly
+            rotation until an administrator classifies it. Catalog edits never
             rewrite historical assignments.
           </Text>
         </View>
@@ -275,6 +311,28 @@ export function ChoreManager({ onSessionExpired }: Props) {
                   />
                   <Text variant="caption-1" color="neutral-faded">
                     0 means no reward weight; 1 is the baseline.
+                  </Text>
+                </FormControl>
+                <FormControl id="new-chore-classification">
+                  <FormControl.Label>New chore classification</FormControl.Label>
+                  <Select
+                    name="classification"
+                    value={classification}
+                    onChange={({ value }) => {
+                      if (isChoreClassification(value)) {
+                        setClassification(value);
+                      }
+                    }}
+                  >
+                    {CLASSIFICATION_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </Select>
+                  <Text variant="caption-1" color="neutral-faded">
+                    Primary chores join the weekly rotation. Secondary and
+                    tertiary chores stay in the catalog only.
                   </Text>
                 </FormControl>
                 <View direction="row">
@@ -340,7 +398,12 @@ export function ChoreManager({ onSessionExpired }: Props) {
 type ChoreCardProps = {
   chore: ManagedChore;
   busy: boolean;
-  onSave: (changes: { name: string; description: string; weight: string }) => void;
+  onSave: (changes: {
+    name: string;
+    description: string;
+    weight: string;
+    classification: string;
+  }) => void;
   onToggle: () => void;
   onAddItem: (label: string, isRequired: boolean) => void;
   onUpdateItem: (
@@ -364,12 +427,17 @@ function ChoreCard({
   const [name, setName] = useState(chore.name);
   const [description, setDescription] = useState(chore.description);
   const [weight, setWeight] = useState(String(chore.weight));
+  const [classification, setClassification] = useState(chore.classification ?? "");
   const [newItemLabel, setNewItemLabel] = useState("");
   const [newItemRequired, setNewItemRequired] = useState(true);
 
   useEffect(() => setName(chore.name), [chore.name]);
   useEffect(() => setDescription(chore.description), [chore.description]);
   useEffect(() => setWeight(String(chore.weight)), [chore.weight]);
+  useEffect(
+    () => setClassification(chore.classification ?? ""),
+    [chore.classification],
+  );
 
   const activeItems = chore.checklist_items.filter((item) => item.is_active);
 
@@ -392,12 +460,20 @@ function ChoreCard({
           <Text as="h3" variant="headline-3">
             {chore.name}
           </Text>
-          <Badge
-            color={chore.is_active ? "positive" : "neutral"}
-            variant="faded"
-          >
-            {chore.is_active ? "Active" : "Inactive"}
-          </Badge>
+          <View direction="row" gap={2} align="center" wrap>
+            <Badge
+              color={chore.is_active ? "positive" : "neutral"}
+              variant="faded"
+            >
+              {chore.is_active ? "Active" : "Inactive"}
+            </Badge>
+            <Badge
+              color={chore.classification ? "primary" : "warning"}
+              variant="faded"
+            >
+              {classificationLabel(chore.classification)}
+            </Badge>
+          </View>
         </View>
 
         <View gap={2}>
@@ -430,10 +506,29 @@ function ChoreCard({
               0 means no reward weight; 1 is the baseline.
             </Text>
           </FormControl>
+          <FormControl id={`chore-classification-${chore.id}`}>
+            <FormControl.Label>Classification</FormControl.Label>
+            <Select
+              name={`classification-${chore.id}`}
+              value={classification}
+              placeholder="Choose a classification"
+              onChange={({ value }) => setClassification(value)}
+            >
+              {CLASSIFICATION_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            <Text variant="caption-1" color="neutral-faded">
+              Primary chores join the weekly rotation. Secondary and tertiary
+              chores stay in the catalog only.
+            </Text>
+          </FormControl>
           <View direction="row" gap={2} wrap>
             <Button
               disabled={busy}
-              onClick={() => onSave({ name, description, weight })}
+              onClick={() => onSave({ name, description, weight, classification })}
             >
               Save chore details
             </Button>

@@ -103,7 +103,9 @@ export function AssignmentGenerator({ onSessionExpired }: Props) {
             Generate the Monday–Sunday assignments for a selected week. Manual
             generation uses the same deterministic rotation and immutable
             snapshots as the scheduled rollover, and repeating a week leaves its
-            existing assignments unchanged.
+            existing assignments unchanged. Only Primary chores join the
+            rotation, and a child can end a week without a chore when there are
+            not enough eligible chores.
           </Text>
         </View>
 

@@ -24,6 +24,10 @@ to run, change, deploy, or recover the application.
 4. [Helm chart README](../deploy/kubernetes/chore-tracker/README.md) - chart
    values and cluster-specific procedures.
 
+After upgrading to a release that adds chore classifications, administrators
+must classify the existing chores before they take part in the weekly rotation.
+See [Operations](operations.md#after-the-chore-classification-upgrade).
+
 **Reviewer or maintainer**
 
 - [Development](development.md#quality-gates) lists every check CI runs and how
@@ -44,7 +48,7 @@ to run, change, deploy, or recover the application.
 | [Operations](operations.md) | Household operator | Admin setup, family/chore setup, manual assignment generation, reports, monitoring, rollover recovery, migrations, troubleshooting |
 | [Backup and restore](backup-restore.md) | Household operator | Backup, verification, restore, upgrades, and recovery scenarios for host, Docker, and Kubernetes |
 | [Deployment](deployment.md) | Operator | Docker Compose, release images, Kubernetes summary, health checks |
-| [Weekly rotation policy](weekly-rotation.md) | Contributors | Rotation anchor, stable ordering, assignment algorithm, manual generation, catalog-change rules, one-day claims |
+| [Weekly rotation policy](weekly-rotation.md) | Contributors | Chore classifications, rotation anchor, stable ordering, assignment algorithm, manual generation, catalog-change rules, one-day claims |
 | [Helm chart README](../deploy/kubernetes/chore-tracker/README.md) | Operator | Chart installation, values reference, test cluster, chart backup/rollback |
 
 ## Conventions

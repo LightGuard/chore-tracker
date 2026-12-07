@@ -95,8 +95,8 @@ def seed_database() -> None:
 
         def create_chore(name: str, description: str, labels: tuple[str, ...]):
             chore_id = connection.execute(
-                """INSERT INTO chores (name, description, is_active)
-                   VALUES (?, ?, 1)""",
+                """INSERT INTO chores (name, description, is_active, classification)
+                   VALUES (?, ?, 1, 'primary')""",
                 (name, description),
             ).lastrowid
             item_ids = []
@@ -370,6 +370,8 @@ def seed_lifecycle_catalog() -> dict[str, dict[str, int]]:
                 raise RuntimeError("The lifecycle member insert did not return an ID")
             members[name] = member_id
 
+        # Only primary chores take part in the weekly rotation, so the
+        # seeded catalog has to be classified for rotation fixtures to work.
         chores: dict[str, int] = {}
         for name, description, labels in (
             ("Bathroom", "Clean the bathroom.", ("Clean sink",)),
@@ -381,8 +383,8 @@ def seed_lifecycle_catalog() -> dict[str, dict[str, int]]:
             ("Yard", "Maintain the yard.", ("Mow lawn", "Rake leaves")),
         ):
             chore_id = connection.execute(
-                """INSERT INTO chores (name, description, is_active)
-                   VALUES (?, ?, 1)""",
+                """INSERT INTO chores (name, description, is_active, classification)
+                   VALUES (?, ?, 1, 'primary')""",
                 (name, description),
             ).lastrowid
             if chore_id is None:
@@ -586,8 +588,8 @@ def seed_theme_fixture(member_names: tuple[str, ...], labels: tuple[str, ...]) -
                 (display_name, "homestead" if index == 0 else None),
             ).lastrowid
         chore_id = connection.execute(
-            """INSERT INTO chores (name, description, is_active)
-               VALUES ('Kitchen', 'Wipe and sweep after dinner.', 1)"""
+            """INSERT INTO chores (name, description, is_active, classification)
+               VALUES ('Kitchen', 'Wipe and sweep after dinner.', 1, 'primary')"""
         ).lastrowid
         item_ids = [
             connection.execute(
@@ -663,8 +665,8 @@ def seed_quest_fixture(assign_quest_theme: bool) -> None:
 
         def create_chore(name, description, labels):
             chore_id = connection.execute(
-                """INSERT INTO chores (name, description, is_active)
-                   VALUES (?, ?, 1)""",
+                """INSERT INTO chores (name, description, is_active, classification)
+                   VALUES (?, ?, 1, 'primary')""",
                 (name, description),
             ).lastrowid
             item_ids = [
@@ -854,8 +856,9 @@ def seed_sticker_fixture(assign_sticker_theme: bool) -> None:
 
         def create_chore(name, description, labels):
             chore_id = connection.execute(
-                """INSERT INTO chores (name, description, weight, is_active)
-                   VALUES (?, ?, ?, 1)""",
+                """INSERT INTO chores
+                   (name, description, weight, is_active, classification)
+                   VALUES (?, ?, ?, 1, 'primary')""",
                 (name, description, STICKER_CHORE_WEIGHT),
             ).lastrowid
             item_ids = [

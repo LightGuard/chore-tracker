@@ -8,6 +8,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from chore_tracker.api.routes.auth import require_admin, require_same_origin
+from chore_tracker.application.services.chore_classification import (
+    ChoreClassification,
+)
 from chore_tracker.application.services.family_chore_management import (
     CHORE_WEIGHT_MAX,
     CHORE_WEIGHT_MIN,
@@ -32,6 +35,7 @@ class ChoreCreate(BaseModel):
         strict=True,
     )
     is_active: bool = False
+    classification: ChoreClassification
 
 
 class ChoreUpdate(BaseModel):
@@ -45,6 +49,7 @@ class ChoreUpdate(BaseModel):
         strict=True,
     )
     is_active: bool | None = None
+    classification: ChoreClassification | None = None
 
 
 class ChecklistItemCreate(BaseModel):
@@ -69,9 +74,9 @@ def _service(request: Request) -> FamilyChoreManagementService:
     return request.app.state.management_service_factory()
 
 
-def _call(operation, *args):
+def _call(operation, *args, **kwargs):
     try:
-        return operation(*args)
+        return operation(*args, **kwargs)
     except ManagementError as error:
         code_status = {
             "chore_missing": 404,
@@ -84,6 +89,7 @@ def _call(operation, *args):
             "invalid_order": 422,
             "chore_requires_checklist": 422,
             "invalid_weight": 422,
+            "invalid_classification": 422,
             "active_checklist_required": 409,
             "last_active_item": 409,
         }
@@ -110,6 +116,7 @@ def create_chore(
         body.description,
         body.is_active,
         body.weight,
+        classification=body.classification.value,
     )
 
 

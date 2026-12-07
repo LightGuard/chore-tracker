@@ -66,8 +66,8 @@ def _database(tmp_path: Path) -> Path:
         )
         connection.executemany(
             """
-            INSERT INTO chores (name, description, is_active)
-            VALUES (?, ?, 1)
+            INSERT INTO chores (name, description, is_active, classification)
+            VALUES (?, ?, 1, 'primary')
             """,
             [
                 ("Kitchen", "Clean the kitchen"),
@@ -189,8 +189,10 @@ def test_repeated_generation_reuses_existing_assignments_and_snapshots(tmp_path)
         )
         connection.execute(
             """
-            INSERT INTO chores (name, description, is_active)
-            VALUES ('Laundry', 'Wash clothes', 1)
+            INSERT INTO chores (
+                name, description, is_active, classification
+            )
+            VALUES ('Laundry', 'Wash clothes', 1, 'primary')
             """
         )
         connection.execute(
@@ -347,31 +349,37 @@ def test_catalog_changes_only_affect_later_week_and_preserve_history(tmp_path):
     }
 
 
-def test_fewer_active_chores_rolls_back_generation_state(tmp_path):
+def test_fewer_primary_chores_leave_the_remaining_children_without_a_chore(
+    tmp_path,
+):
     database_path = _database(tmp_path)
     with connect(database_path) as connection:
         connection.execute("UPDATE chores SET is_active = 0 WHERE id IN (2, 3)")
 
-    with pytest.raises(ValueError, match="require at least"):
-        generate_weekly_assignments(
-            FIRST_WEEK,
-            database_path=database_path,
-            timezone_name="America/Denver",
-            generated_on=GENERATED_ON,
-        )
+    assignments = generate_weekly_assignments(
+        FIRST_WEEK,
+        database_path=database_path,
+        timezone_name="America/Denver",
+        generated_on=GENERATED_ON,
+    )
 
+    assert _assignment_values(assignments) == [(2, 1, FIRST_WEEK, date(2026, 11, 22))]
     with connect(database_path) as connection:
         assert (
-            connection.execute(
-                "SELECT COUNT(*) FROM assignment_rotation_state"
-            ).fetchone()[0]
-            == 0
+            connection.execute("SELECT COUNT(*) FROM weekly_assignments").fetchone()[0]
+            == 1
         )
         assert (
             connection.execute(
                 "SELECT COUNT(*) FROM weekly_assignment_generations"
             ).fetchone()[0]
-            == 0
+            == 1
+        )
+        assert (
+            connection.execute(
+                "SELECT COUNT(*) FROM assignment_rotation_state"
+            ).fetchone()[0]
+            == 1
         )
 
 
@@ -603,6 +611,82 @@ def test_assignment_snapshots_copy_optional_flags_and_ignore_catalog_edits(tmp_p
     assert repeated.assignments == generated.assignments
     assert repeated.assignments[0].checklist_items[0].label == "Clean sink"
     assert repeated.assignments[0].checklist_items[0].is_required is False
+
+
+def test_only_primary_chores_are_assigned(tmp_path):
+    database_path = _database(tmp_path)
+    with connect(database_path) as connection:
+        connection.execute(
+            "UPDATE chores SET classification = 'secondary' WHERE id = 2"
+        )
+        connection.execute("UPDATE chores SET classification = 'tertiary' WHERE id = 3")
+        connection.execute(
+            """
+            INSERT INTO chores (name, description, is_active, classification)
+            VALUES ('Loft', 'Organise the loft', 1, NULL)
+            """
+        )
+
+    assignments = generate_weekly_assignments(
+        FIRST_WEEK,
+        database_path=database_path,
+        timezone_name="America/Denver",
+        generated_on=GENERATED_ON,
+    )
+
+    assert [assignment.chore_name for assignment in assignments] == ["Kitchen"]
+    assert [assignment.chore_id for assignment in assignments] == [1]
+
+
+def test_a_child_can_end_up_without_a_primary_chore(tmp_path):
+    database_path = _database(tmp_path)
+    with connect(database_path) as connection:
+        connection.execute(
+            "UPDATE chores SET classification = 'secondary' WHERE id IN (2, 3)"
+        )
+
+    assignments = generate_weekly_assignments(
+        FIRST_WEEK,
+        database_path=database_path,
+        timezone_name="America/Denver",
+        generated_on=GENERATED_ON,
+    )
+
+    assert [(item.family_member_id, item.chore_id) for item in assignments] == [(2, 1)]
+    assert 1 not in {item.family_member_id for item in assignments}
+
+
+def test_changing_a_classification_leaves_generated_weeks_untouched(tmp_path):
+    database_path = _database(tmp_path)
+
+    first = generate_weekly_assignments(
+        FIRST_WEEK,
+        database_path=database_path,
+        timezone_name="America/Denver",
+        generated_on=GENERATED_ON,
+    )
+    with connect(database_path) as connection:
+        connection.execute(
+            "UPDATE chores SET classification = 'secondary' WHERE id = 3"
+        )
+
+    repeated = generate_weekly_assignments(
+        FIRST_WEEK,
+        database_path=database_path,
+        timezone_name="America/Denver",
+        generated_on=date(2026, 11, 17),
+    )
+    later = generate_weekly_assignments(
+        date(2026, 11, 23),
+        database_path=database_path,
+        timezone_name="America/Denver",
+        generated_on=date(2026, 11, 23),
+    )
+
+    assert [item.chore_id for item in first] == [3, 1]
+    assert repeated == first
+    assert [item.chore_id for item in later] == [2, 1]
+    assert 3 not in {item.chore_id for item in later}
 
 
 def test_generation_snapshots_chore_weight_and_keeps_prior_weeks_stable(tmp_path):

@@ -118,11 +118,17 @@ All timestamps are stored as UTC text. Local dates are ISO calendar dates in
 | `authentication_challenges` | One-use registration/authentication challenges with expiry |
 | `administrator_enrollment_tokens` | One-use second-administrator invitation tokens |
 | `family_members` | Deactivatable child profiles and saved theme |
-| `chores` | Deactivatable chore catalog entries with a reward-neutral 0-10 weight |
+| `chores` | Deactivatable chore catalog entries with a reward-neutral 0-10 weight and a nullable classification (`primary`, `secondary`, or `tertiary`); `NULL` means unclassified |
 | `chore_checklist_items` | Ordered, deactivatable checklist definitions with a required/optional flag |
 
 No private key material is stored. A passkey's private key stays with the
 authenticator.
+
+The `chores.classification` column holds `primary`, `secondary`, or
+`tertiary`, and is nullable. A `NULL` value means the chore was never
+classified. The migration that adds the column leaves every pre-existing chore
+unclassified and rewrites no chore, assignment, or snapshot row, so an upgraded
+household sees its chores skipped until an administrator classifies them.
 
 ### Assignment and completion history
 
@@ -150,7 +156,7 @@ chore catalog; see [the Quest XP mapping](themes.md#quest-xp-mapping). Derived
 values are never persisted and never rewrite display ordering.
 
 One-day claims are separate from the weekly assignment tables. A claim names an
-active chore, a child, and one local date inside the week; the unique
+active Primary chore, a child, and one local date inside the week; the unique
 `(chore_id, claim_date)` constraint makes competing claims safe, and claim rows
 are protected against updates and deletes. From 20:00 local time, a chore
 weekly-assigned to another active child that is not done today can also be
@@ -227,17 +233,26 @@ These contracts are enforced in code, tests, and database triggers.
     A claim never creates or changes a weekly assignment. Its done state lives
     in an append/update-only completion row that is never deleted, and only
     that row contributes the claim's weight to derived XP.
+11. **Only Primary chores are scheduled.** Only active chores classified as
+    Primary are eligible for the weekly rotation and for one-day claims. Each
+    child receives at most one Primary chore per week, and each Primary chore
+    is assigned to at most one child. When there are fewer eligible chores than
+    active children, the remaining children receive no chore for that week
+    instead of the week failing. Unclassified chores never participate.
 
 ## Weekly rotation
 
 The full algorithm is in [Weekly rotation policy](weekly-rotation.md). The
 short version:
 
-- Active members and chores are ordered case-insensitively by name, then ID.
+- Active members and eligible Primary chores are ordered case-insensitively by
+  name, then ID.
 - The anchor is the first Monday on or after the initial generation date.
 - For member index `i` and whole weeks since the anchor `W`, the assigned chore
-  position is `(W + i) modulo M`, where `M` is the active chore count.
-- Generation requires at least as many active chores as active members.
+  position is `(W + i) modulo M`, where `M` is the eligible Primary chore
+  count.
+- Fewer eligible chores than active members produces a partial plan: the
+  remaining members get no chore for that week.
 - Catalog changes affect the next generated week, never an existing assignment.
 
 ## Weekly rollover

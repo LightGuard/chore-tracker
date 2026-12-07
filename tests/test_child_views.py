@@ -68,8 +68,10 @@ def create_assignment(
     weight: int = 1,
 ):
     chore_id = connection.execute(
-        """INSERT INTO chores (name, description, is_active)
-           VALUES ('Kitchen', 'Clean the kitchen', 1)"""
+        """INSERT INTO chores (
+           name, description, is_active, classification
+        )
+        VALUES ('Kitchen', 'Clean the kitchen', 1, 'primary')"""
     ).lastrowid
     assignment_id = connection.execute(
         """INSERT INTO weekly_assignments
@@ -189,8 +191,10 @@ def test_current_assignment_uses_monday_sunday_week_boundaries(tmp_path, monkeyp
         member_id = create_member(connection, "Alex")
         create_assignment(connection, member_id)
         next_chore_id = connection.execute(
-            """INSERT INTO chores (name, description, is_active)
-               VALUES ('Yard', '', 1)"""
+            """INSERT INTO chores (
+               name, description, is_active, classification
+            )
+            VALUES ('Yard', '', 1, 'primary')"""
         ).lastrowid
         connection.execute(
             """INSERT INTO weekly_assignments
@@ -270,8 +274,10 @@ def test_current_assignment_moves_to_new_week_on_monday_boundary(tmp_path, monke
         member_id = create_member(connection, "Alex")
         create_assignment(connection, member_id)
         next_chore_id = connection.execute(
-            """INSERT INTO chores (name, description, is_active)
-               VALUES ('Yard', '', 1)"""
+            """INSERT INTO chores (
+               name, description, is_active, classification
+            )
+            VALUES ('Yard', '', 1, 'primary')"""
         ).lastrowid
         connection.execute(
             """INSERT INTO weekly_assignments

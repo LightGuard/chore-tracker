@@ -30,8 +30,8 @@ class SQLiteFamilyChoreManagementPersistence:
     @staticmethod
     def _chore(connection, chore_id: int):
         row = connection.execute(
-            """SELECT id, name, description, weight, is_active, created_at,
-                      updated_at
+            """SELECT id, name, description, weight, classification, is_active,
+                      created_at, updated_at
                FROM chores WHERE id = ?""",
             (chore_id,),
         ).fetchone()
@@ -124,12 +124,15 @@ class SQLiteFamilyChoreManagementPersistence:
             ).fetchall()
             return [self._serialize_chore(connection, row["id"]) for row in ids]
 
-    def create_chore(self, name: str, description: str, weight: int):
+    def create_chore(
+        self, name: str, description: str, weight: int, classification: str
+    ):
         with transaction(self._database_path) as connection:
             chore_id = connection.execute(
-                """INSERT INTO chores (name, description, is_active, weight)
-                   VALUES (?, ?, 0, ?)""",
-                (name, description, weight),
+                """INSERT INTO chores
+                   (name, description, is_active, weight, classification)
+                   VALUES (?, ?, 0, ?, ?)""",
+                (name, description, weight, classification),
             ).lastrowid
             if chore_id is None:
                 raise RuntimeError("The chore insert did not return an ID")

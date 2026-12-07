@@ -89,8 +89,10 @@ def seed(database_path: Path) -> SimpleNamespace:
             ("Storage", "Sort boxes", 1, 0),
         ):
             chores[name] = connection.execute(
-                """INSERT INTO chores (name, description, weight, is_active)
-                   VALUES (?, ?, ?, ?)""",
+                """INSERT INTO chores (
+                   name, description, weight, is_active, classification
+                )
+                VALUES (?, ?, ?, ?, 'primary')""",
                 (name, description, weight, is_active),
             ).lastrowid
         assignments = {}
