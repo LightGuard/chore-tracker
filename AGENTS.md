@@ -13,7 +13,9 @@ SQLite file, one household.
 
 Read [`README.md`](README.md) for scope and
 [`docs/architecture.md`](docs/architecture.md) for the data model and invariants
-before changing behavior.
+before changing behavior. Follow [`docs/agentic-development.md`](docs/agentic-development.md)
+for the local agent workflow. Issues should be refined using
+[`docs/ticket-refinement.md`](docs/ticket-refinement.md).
 
 ## Non-negotiables
 
@@ -117,7 +119,7 @@ python scripts/check-docs-links.py
 | `frontend/src/` | family flow, admin UI, themes, API client |
 | `frontend/e2e/` | Playwright specs and deterministic fixtures |
 | `tests/` | backend behavior, migration, and architecture tests |
-| `docs/` | any user-visible or operational behavior |
+| `docs/` | any user-visible or operational behavior; contributor workflows live in `docs/ticket-refinement.md` and `docs/agentic-development.md` |
 | `deploy/kubernetes/chore-tracker/` | chart values/templates |
 | `scripts/` | CI verification scripts |
 
