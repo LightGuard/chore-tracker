@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any, Protocol
 
 from chore_tracker.application.services.chore_classification import (
@@ -12,6 +13,9 @@ from chore_tracker.application.services.chore_classification import (
 CHORE_WEIGHT_MIN = 0
 CHORE_WEIGHT_MAX = 10
 DEFAULT_CHORE_WEIGHT = 1
+MINIMUM_AGE_MIN = 0
+MINIMUM_AGE_MAX = 120
+CLEARABLE_FIELDS = frozenset({"minimum_age", "date_of_birth"})
 
 
 class ManagementError(Exception):
@@ -25,7 +29,7 @@ class ManagementError(Exception):
 class ManagementPersistence(Protocol):
     def list_family_members(self) -> list[dict[str, Any]]: ...
     def create_family_member(
-        self, display_name: str, is_active: bool
+        self, display_name: str, is_active: bool, date_of_birth: str | None
     ) -> dict[str, Any]: ...
     def get_family_member(self, family_member_id: int) -> dict[str, Any] | None: ...
     def update_family_member(
@@ -33,7 +37,12 @@ class ManagementPersistence(Protocol):
     ) -> dict[str, Any] | None: ...
     def list_chores(self) -> list[dict[str, Any]]: ...
     def create_chore(
-        self, name: str, description: str, weight: int, classification: str
+        self,
+        name: str,
+        description: str,
+        weight: int,
+        classification: str,
+        minimum_age: int | None,
     ) -> dict[str, Any]: ...
     def get_chore(self, chore_id: int) -> dict[str, Any] | None: ...
     def update_chore(
@@ -94,20 +103,64 @@ class FamilyChoreManagementService:
             ) from None
 
     @staticmethod
+    def _date_of_birth(value: Any) -> str | None:
+        """Return the ISO date of birth, or None when unset."""
+        if value is None:
+            return None
+        if isinstance(value, datetime):
+            raise ManagementError(
+                "invalid_date_of_birth", "Date of birth must be a date"
+            )
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, str):
+            try:
+                return date.fromisoformat(value.strip()).isoformat()
+            except ValueError:
+                raise ManagementError(
+                    "invalid_date_of_birth",
+                    "Date of birth must be a valid YYYY-MM-DD date",
+                ) from None
+        raise ManagementError(
+            "invalid_date_of_birth", "Date of birth must be a valid YYYY-MM-DD date"
+        )
+
+    @staticmethod
+    def _minimum_age(value: Any) -> int:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not MINIMUM_AGE_MIN <= value <= MINIMUM_AGE_MAX
+        ):
+            raise ManagementError(
+                "invalid_minimum_age",
+                f"Minimum age must be a whole number between {MINIMUM_AGE_MIN} "
+                f"and {MINIMUM_AGE_MAX}",
+            )
+        return value
+
+    @staticmethod
     def _changes(changes: dict[str, Any]) -> None:
         if not changes:
             raise ManagementError("empty_update", "At least one field is required")
-        if any(value is None for value in changes.values()):
+        if any(
+            value is None and field not in CLEARABLE_FIELDS
+            for field, value in changes.items()
+        ):
             raise ManagementError("null_field", "Fields cannot be null")
 
     def list_family_members(self) -> list[dict[str, Any]]:
         return self._persistence.list_family_members()
 
     def create_family_member(
-        self, display_name: str, is_active: bool
+        self,
+        display_name: str,
+        is_active: bool,
+        date_of_birth: Any = None,
     ) -> dict[str, Any]:
         name = self._clean(display_name, "Display name", 100)
-        return self._persistence.create_family_member(name, is_active)
+        cleaned_dob = self._date_of_birth(date_of_birth)
+        return self._persistence.create_family_member(name, is_active, cleaned_dob)
 
     def get_family_member(self, family_member_id: int) -> dict[str, Any]:
         member = self._persistence.get_family_member(family_member_id)
@@ -125,6 +178,8 @@ class FamilyChoreManagementService:
             changes["display_name"] = self._clean(
                 changes["display_name"], "Display name", 100
             )
+        if "date_of_birth" in changes:
+            changes["date_of_birth"] = self._date_of_birth(changes["date_of_birth"])
         member = self._persistence.update_family_member(family_member_id, changes)
         if member is None:
             raise ManagementError(
@@ -143,10 +198,14 @@ class FamilyChoreManagementService:
         weight: int = DEFAULT_CHORE_WEIGHT,
         *,
         classification: str,
+        minimum_age: int | None = None,
     ) -> dict[str, Any]:
         cleaned_name = self._clean(name, "Name", 200)
         validated_weight = self._weight(weight)
         validated_classification = self._classification(classification)
+        validated_minimum_age = (
+            None if minimum_age is None else self._minimum_age(minimum_age)
+        )
         if is_active:
             raise ManagementError(
                 "chore_requires_checklist",
@@ -157,6 +216,7 @@ class FamilyChoreManagementService:
             description.strip(),
             validated_weight,
             validated_classification,
+            validated_minimum_age,
         )
 
     def get_chore(self, chore_id: int) -> dict[str, Any]:
@@ -173,6 +233,8 @@ class FamilyChoreManagementService:
             changes["description"] = changes["description"].strip()
         if "weight" in changes:
             changes["weight"] = self._weight(changes["weight"])
+        if "minimum_age" in changes and changes["minimum_age"] is not None:
+            changes["minimum_age"] = self._minimum_age(changes["minimum_age"])
         if "classification" in changes:
             changes["classification"] = self._classification(changes["classification"])
         chore = self._persistence.update_chore(chore_id, changes)

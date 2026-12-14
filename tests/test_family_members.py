@@ -233,3 +233,81 @@ def test_deactivation_preserves_historical_assignment_and_completion(
 
     assert assignment["family_member_id"] == member["id"]
     assert completion["is_completed"] == 1
+
+
+def test_family_member_date_of_birth_round_trips_and_validates(tmp_path, monkeypatch):
+    client, _ = prepare_client(tmp_path, monkeypatch)
+    headers = admin_headers()
+
+    created = client.post(
+        "/family-members",
+        json={"display_name": "Alex", "date_of_birth": "2018-11-25"},
+        headers=headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["date_of_birth"] == "2018-11-25"
+    member_id = created.json()["id"]
+
+    without_dob = client.post(
+        "/family-members", json={"display_name": "Zoe"}, headers=headers
+    )
+    assert without_dob.status_code == 201
+    assert without_dob.json()["date_of_birth"] is None
+
+    updated = client.patch(
+        f"/family-members/{member_id}",
+        json={"date_of_birth": "2019-01-01"},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["date_of_birth"] == "2019-01-01"
+
+    listed = client.get("/family-members").json()
+    assert {m["id"]: m["date_of_birth"] for m in listed} == {
+        member_id: "2019-01-01",
+        without_dob.json()["id"]: None,
+    }
+
+    assert (
+        client.post(
+            "/family-members",
+            json={"display_name": "Bad", "date_of_birth": "not-a-date"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/family-members/{member_id}",
+            json={"date_of_birth": "2026-13-01"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/family-members/{member_id}",
+            json={"date_of_birth": None, "display_name": None},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    # Clearing only the date of birth is valid; other nulls still fail above.
+    cleared = client.patch(
+        f"/family-members/{member_id}",
+        json={"date_of_birth": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["date_of_birth"] is None
+
+    # Renaming a member with no date of birth must not fail on the null DOB
+    # the admin UI sends alongside the rename.
+    renamed = client.patch(
+        f"/family-members/{without_dob.json()['id']}",
+        json={"display_name": "Zoe Jones", "date_of_birth": None},
+        headers=headers,
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["display_name"] == "Zoe Jones"

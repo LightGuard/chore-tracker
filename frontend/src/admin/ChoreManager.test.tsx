@@ -48,6 +48,7 @@ const INITIAL_CHORES: ManagedChore[] = [
     weight: 2,
     is_active: true,
     classification: "primary",
+    minimum_age: null,
     checklist_items: [
       { id: 11, label: "Sweep floor", position: 0, is_active: true, is_required: true },
       { id: 12, label: "Wipe counters", position: 1, is_active: true, is_required: true },
@@ -63,6 +64,7 @@ const UNCLASSIFIED_CHORES: ManagedChore[] = [
     weight: 1,
     is_active: true,
     classification: null,
+    minimum_age: null,
     checklist_items: [],
   },
 ];
@@ -92,6 +94,7 @@ describe("chore manager", () => {
           weight: body.weight ?? 1,
           is_active: false,
           classification: body.classification ?? null,
+          minimum_age: body.minimum_age ?? null,
           checklist_items: [],
         };
         chores = [...chores, created];
@@ -390,6 +393,7 @@ describe("chore manager", () => {
           weight: 1,
           is_active: false,
           classification: body.classification ?? null,
+          minimum_age: body.minimum_age ?? null,
           checklist_items: [],
         };
         chores = [...chores, created];
@@ -411,6 +415,7 @@ describe("chore manager", () => {
       description: "",
       weight: 1,
       classification: "primary",
+      minimum_age: null,
     });
   });
 
@@ -432,6 +437,7 @@ describe("chore manager", () => {
           weight: body.weight,
           is_active: false,
           classification: body.classification,
+          minimum_age: body.minimum_age ?? null,
           checklist_items: [],
         };
         chores = [...chores, created];
@@ -457,6 +463,7 @@ describe("chore manager", () => {
       description: "",
       weight: 1,
       classification: "secondary",
+      minimum_age: null,
     });
   });
 
@@ -594,5 +601,90 @@ describe("chore manager", () => {
     expect(
       await screen.findByText("Weight must be a whole number between 0 and 10"),
     ).toBeInTheDocument();
+  });
+
+  it("sets, changes, and clears a chore minimum age", async () => {
+    const chores: ManagedChore[] = JSON.parse(JSON.stringify(INITIAL_CHORES));
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") return jsonResponse(chores);
+      const choreIdMatch = url.match(/\/chores\/(\d+)$/);
+      if (choreIdMatch && method === "PATCH") {
+        const chore = chores.find((entry) => entry.id === Number(choreIdMatch[1]));
+        if (!chore) return jsonResponse({ detail: "Not found" }, 404);
+        Object.assign(chore, JSON.parse(String(init?.body)));
+        return jsonResponse(chore);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    const kitchen = await screen.findByRole("article", { name: "Chore Kitchen" });
+    expect(within(kitchen).getByText("No minimum age")).toBeInTheDocument();
+
+    fireEvent.change(within(kitchen).getByLabelText("Minimum age (optional)"), {
+      target: { value: "10" },
+    });
+    fireEvent.click(
+      within(kitchen).getByRole("button", { name: "Save chore details" }),
+    );
+    await within(kitchen).findByText("Minimum age 10");
+    expect(
+      fetchMock.mock.calls.some(([url, init]) => {
+        return (
+          String(url).endsWith("/chores/1") &&
+          init?.method === "PATCH" &&
+          JSON.parse(String(init.body)).minimum_age === 10
+        );
+      }),
+    ).toBe(true);
+
+    fireEvent.change(within(kitchen).getByLabelText("Minimum age (optional)"), {
+      target: { value: "" },
+    });
+    fireEvent.click(
+      within(kitchen).getByRole("button", { name: "Save chore details" }),
+    );
+    await within(kitchen).findByText("No minimum age");
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url, init]) => {
+          if (!String(url).endsWith("/chores/1")) return false;
+          if (init?.method !== "PATCH") return false;
+          const body = JSON.parse(String(init.body));
+          return "minimum_age" in body && body.minimum_age === null;
+        }),
+      ).toBe(true),
+    );
+  });
+
+  it("rejects an invalid edit minimum age before calling the API", async () => {
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(INITIAL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    const kitchen = await screen.findByRole("article", {
+      name: "Chore Kitchen",
+    });
+    fireEvent.change(within(kitchen).getByLabelText("Minimum age (optional)"), {
+      target: { value: "121" },
+    });
+    fireEvent.click(
+      within(kitchen).getByRole("button", { name: "Save chore details" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Minimum age must be a whole number between 0 and 120, or left empty for no minimum.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"),
+    ).toBe(false);
   });
 });

@@ -68,7 +68,11 @@ class WeeklyAssignmentPersistence(Protocol):
         ...
 
     def generate(
-        self, week_start: date, week_end: date, generated_on: date
+        self,
+        week_start: date,
+        week_end: date,
+        generated_on: date,
+        generation_date: date | None = None,
     ) -> WeeklyAssignmentGenerationResult:
         """Atomically generate or return one week's assignments."""
         ...
@@ -110,17 +114,24 @@ class WeeklyAssignmentGenerationService:
         self._today = today or (lambda: datetime.now(self._timezone).date())
 
     def generate(
-        self, week: date | datetime, *, generated_on: date | None = None
+        self,
+        week: date | datetime,
+        *,
+        generated_on: date | None = None,
+        generation_date: date | None = None,
     ) -> WeeklyAssignmentGenerationResult:
         """Generate one week using the caller-supplied anchor initialization date."""
         if generated_on is not None and isinstance(generated_on, datetime):
             raise TypeError("generated_on must be a date, not a datetime")
+        if generation_date is not None and isinstance(generation_date, datetime):
+            raise TypeError("generation_date must be a date, not a datetime")
         normalized = _normalized_week(week, self._timezone)
         local_generation_date = generated_on or self._today()
         return self._persistence.generate(
             normalized,
             normalized + timedelta(days=6),
             local_generation_date,
+            generation_date or local_generation_date,
         )
 
     def generate_selected_week(
@@ -137,10 +148,14 @@ class WeeklyAssignmentGenerationService:
         current_week = _week_start(self._today(), self._timezone)
         if normalized > current_week and self._persistence.rotation_anchor() is None:
             raise RotationAnchorRequiredError(normalized, current_week)
+        # The anchor for a brand-new rotation follows the selected week, but
+        # age eligibility is always judged on the actual generation date
+        # (today in the reporting timezone), never on the week being generated.
         return self._persistence.generate(
             normalized,
             normalized + timedelta(days=6),
             normalized,
+            self._today(),
         )
 
 

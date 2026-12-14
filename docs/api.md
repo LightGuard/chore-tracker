@@ -653,15 +653,22 @@ same-origin check.
 | `GET` | `/family-members` | List all profiles, including inactive |
 | `POST` | `/family-members` | Create a profile |
 | `GET` | `/family-members/{family_member_id}` | Read one profile |
-| `PATCH` | `/family-members/{family_member_id}` | Rename or activate/deactivate |
+| `PATCH` | `/family-members/{family_member_id}` | Rename, activate/deactivate, or set date of birth |
 
 Create body:
 
 ```json
-{ "display_name": "Alex", "is_active": true }
+{ "display_name": "Alex", "is_active": true, "date_of_birth": "2018-11-25" }
 ```
 
-Update body accepts either field; at least one is required:
+`date_of_birth` is optional on create and update. Send an ISO `YYYY-MM-DD`
+date to set it; omit it to leave the stored value unchanged. Family-member
+responses include `date_of_birth` (`null` when unset). Age is never stored:
+the administrator UI calculates the current age from this date, and weekly
+generation calculates it again on the generation date. See
+[minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
+
+Update body accepts any of these fields; at least one is required:
 
 ```json
 { "display_name": "Alexandra", "is_active": false }
@@ -684,7 +691,7 @@ same-origin check.
 | `GET` | `/chores` | List chores with ordered checklist items |
 | `POST` | `/chores` | Create an inactive chore |
 | `GET` | `/chores/{chore_id}` | Read one chore |
-| `PATCH` | `/chores/{chore_id}` | Update name, description, weight, classification, or active state |
+| `PATCH` | `/chores/{chore_id}` | Update name, description, weight, classification, minimum age, or active state |
 | `POST` | `/chores/{chore_id}/checklist-items` | Add a checklist item |
 | `PATCH` | `/chores/{chore_id}/checklist-items/{item_id}` | Update label or active state |
 | `DELETE` | `/chores/{chore_id}/checklist-items/{item_id}` | Delete a checklist item |
@@ -697,12 +704,18 @@ Create body:
   "name": "Kitchen",
   "description": "Reset the kitchen after dinner",
   "weight": 2,
-  "classification": "primary"
+  "classification": "primary",
+  "minimum_age": 12
 }
 ```
 
 `classification` is required on create and must be `primary`, `secondary`, or
-`tertiary`.
+`tertiary`. `minimum_age` is optional on create and update: send a whole
+number from 0 to 120 to set or change it, and send `null` on update to clear
+it (one of the only fields that accepts `null`). Chore responses include
+`minimum_age` (`null` when unset). Fractions, booleans, strings, and values
+outside 0-120 are rejected with HTTP 422. See
+[minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
 
 New chores are always created inactive. A chore cannot be activated until it has
 at least one active checklist item, and an active chore must be deactivated
@@ -804,7 +817,11 @@ Content-Type: application/json
 `week` is any local calendar date. It is normalized to the Monday-Sunday week in
 `CHORE_TRACKER_REPORT_TIMEZONE`, so `2026-11-25` and `2026-11-23` select the same
 week. The operation is safe to retry: a week that already has assignments is
-returned unchanged.
+returned unchanged. Minimum-age eligibility is calculated from each child's
+date of birth on the actual generation date in
+`CHORE_TRACKER_REPORT_TIMEZONE` — today for manual generation, never the
+selected week's Monday — so generating a past or future week still uses
+today's ages. See [minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
 
 A newly generated week returns HTTP 201:
 
@@ -835,7 +852,9 @@ An existing week returns HTTP 200 with the same shape and
 Each assignment echoes the chore weight snapshot captured for that week. Weight
 changes made after generation affect later weeks only.
 
-Only Primary chores are eligible for the rotation. When there are fewer eligible
+Only Primary chores are eligible for the rotation. A chore with a minimum age
+is assigned only to an eligible child; when no active child meets it, the
+chore remains unassigned and generation still succeeds. When there are fewer eligible
 chores than active children, the week is generated as a partial plan: the
 children beyond the available chores receive no assignment, and
 `assignment_count` is smaller than the number of active children. Generation

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -24,6 +25,7 @@ class FamilyMemberCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     display_name: str = Field(min_length=1, max_length=DISPLAY_NAME_MAX_LENGTH)
     is_active: bool = True
+    date_of_birth: date | None = None
 
 
 class FamilyMemberUpdate(BaseModel):
@@ -32,6 +34,7 @@ class FamilyMemberUpdate(BaseModel):
         default=None, min_length=1, max_length=DISPLAY_NAME_MAX_LENGTH
     )
     is_active: bool | None = None
+    date_of_birth: date | None = None
 
 
 def _service(request: Request) -> FamilyChoreManagementService:
@@ -48,6 +51,7 @@ def _call(operation, *args):
             "value_too_long": 422,
             "empty_update": 422,
             "null_field": 422,
+            "invalid_date_of_birth": 422,
         }
         raise HTTPException(
             status_code=code_status.get(error.code, 400), detail=str(error)
@@ -69,7 +73,10 @@ def create_family_member(
 ) -> dict[str, Any]:
     """Add a profile. Duplicate display names are permitted."""
     return _call(
-        _service(request).create_family_member, body.display_name, body.is_active
+        _service(request).create_family_member,
+        body.display_name,
+        body.is_active,
+        body.date_of_birth,
     )
 
 

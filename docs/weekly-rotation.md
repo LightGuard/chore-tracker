@@ -31,10 +31,46 @@ classifies it.
 Changing a classification never rewrites an existing weekly assignment. The
 new classification applies to the weeks generated after the change.
 
+## Minimum-age eligibility
+
+A chore may carry an optional minimum age (0-120). A chore with no minimum
+age remains eligible for every active child, including a child with no
+recorded date of birth. Once a minimum age is set, automatic generation
+assigns the chore only to a child whose calculated age on the generation
+date is at least the minimum. A child whose birthday falls on the
+generation date has reached the new age that day. A child with no date of
+birth is never auto-assigned a chore that sets a minimum age.
+
+The generation date is the actual local calendar date in
+`CHORE_TRACKER_REPORT_TIMEZONE` when generation runs:
+
+- the scheduled Monday rollover uses its run date;
+- manual generation uses the day the administrator requests it, never the
+  selected week's Monday. Generating a past or future week by hand therefore
+  still judges age as of today.
+
+When at least one child meets a chore's minimum age, the planner may assign
+that chore only to an eligible child while preserving one Primary chore per
+child and one child per chore per week. When no active child meets the
+minimum, the chore remains unassigned for that week and generation still
+succeeds; other eligible assignments are generated normally. When no
+eligible chore sets a minimum age, the plan is exactly the legacy rotation
+described below.
+
+Age restrictions apply to automatic weekly assignment generation only.
+They do not prevent a child from claiming an unassigned chore for one day,
+and they do not block any explicit administrator assignment made outside
+generation; such an override would not change the generation rules.
+Changing a date of birth or a minimum age affects only weeks generated
+afterwards. Existing assignments and snapshots are never rewritten, and a
+later birthday never retroactively changes a generated week.
+
 ## Stable ordering
 
 Only active family members and eligible chores participate. A chore is
-eligible when it is active and classified as Primary. Family members are
+eligible when it is active and classified as Primary and, when it sets a
+minimum age, the child being paired meets it on the generation date (see
+[Minimum-age eligibility](#minimum-age-eligibility)). Family members are
 ordered by display_name using case-insensitive comparison, then by ascending
 database ID. Chores are ordered by name using case-insensitive comparison,
 then by ascending database ID. IDs break ties, including names that differ only
@@ -70,7 +106,9 @@ An authenticated administrator can generate a selected week from
 **Weekly assignments** on `/admin` or `POST /assignments`. Manual generation
 calls the same planning function and atomic persistence as the scheduled
 rollover, so the same catalog state, week start, and rotation anchor produce the
-same assignments.
+same assignments. Minimum-age eligibility is judged on the day the manual
+request runs, not on the selected week (see
+[Minimum-age eligibility](#minimum-age-eligibility)).
 
 The selected local date is normalized to its Monday in the reporting timezone.
 The operation is idempotent: requesting an already-generated week returns its
@@ -98,7 +136,9 @@ plan. Chore weight edits behave the same way: the weight captured at generation
 stays with that week, and a new weight applies to the next generated week.
 Classification changes behave the same way: a chore's classification applies
 from the next generated week, and existing assignments keep the chore they were
-generated with. None of these changes cause an already-started week's
+generated with. Date-of-birth and minimum-age edits behave the same way:
+they apply from the next generated week and never alter an existing
+assignment. None of these changes cause an already-started week's
 assignments to be regenerated. Weekly
 assignment rows and their checklist snapshots are historical records: the
 assignment row keeps the chore weight captured at generation, and each item
@@ -136,6 +176,7 @@ the chore cannot be completed twice. See
 
 The plan_weekly_assignments function is a pure planning function. It does not
 read the system clock, access SQLite, create assignment records, or mutate
-existing assignments. The caller supplies the week being planned and the
-retained rotation anchor. Persistence and weekly rollover orchestration are
+existing assignments. The caller supplies the week being planned, the
+retained rotation anchor, and the generation date used for minimum-age
+checks. Persistence and weekly rollover orchestration are
 separate responsibilities.

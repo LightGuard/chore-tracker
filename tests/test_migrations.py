@@ -62,7 +62,7 @@ def test_fresh_database_is_created_entirely_by_migrations(tmp_path) -> None:
         revision = connection.execute(
             "SELECT version_num FROM alembic_version"
         ).fetchone()["version_num"]
-        assert revision == "0014_chore_classifications"
+        assert revision == "0015_age_eligibility"
 
 
 def test_upgrade_from_prior_revision_preserves_existing_rows(tmp_path) -> None:
@@ -1244,7 +1244,7 @@ def test_chore_classifications_are_added_without_classifying_existing_chores(
             "chore_name_snapshot": "Kitchen",
             "chore_description_snapshot": "Clean",
         }
-        assert revision == "0014_chore_classifications"
+        assert revision == "0015_age_eligibility"
 
         connection.execute("UPDATE chores SET classification = 'primary' WHERE id = 1")
         try:
@@ -1274,3 +1274,78 @@ def test_chore_classifications_are_added_without_classifying_existing_chores(
             "SELECT classification FROM chores WHERE id = 1"
         ).fetchone()
         assert chore["classification"] is None
+
+
+def test_age_eligibility_columns_default_to_unset_and_downgrade(
+    tmp_path,
+) -> None:
+    database_path = tmp_path / "age-eligibility.db"
+    config = migration_config(database_path)
+    command.upgrade(config, "0014_chore_classifications")
+
+    with read_connection(database_path) as connection:
+        connection.execute("INSERT INTO family_members (display_name) VALUES ('Alex')")
+        connection.execute(
+            "INSERT INTO chores (name, description) VALUES ('Kitchen', 'Clean')"
+        )
+        connection.execute(
+            """
+            INSERT INTO weekly_assignments (
+                family_member_id, chore_id, week_start, week_end,
+                chore_name_snapshot, chore_description_snapshot
+            )
+            VALUES (1, 1, '2026-11-16', '2026-11-22', 'Kitchen', 'Clean')
+            """
+        )
+
+    command.upgrade(config, "head")
+
+    with read_connection(database_path) as connection:
+        member = connection.execute(
+            "SELECT display_name, date_of_birth FROM family_members WHERE id = 1"
+        ).fetchone()
+        chore = connection.execute(
+            "SELECT name, minimum_age FROM chores WHERE id = 1"
+        ).fetchone()
+        revision = connection.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchone()["version_num"]
+        assert member["display_name"] == "Alex"
+        assert member["date_of_birth"] is None
+        assert chore["name"] == "Kitchen"
+        assert chore["minimum_age"] is None
+        assert revision == "0015_age_eligibility"
+
+        connection.execute("UPDATE chores SET minimum_age = 12 WHERE id = 1")
+        connection.execute(
+            "UPDATE family_members SET date_of_birth = '2018-01-01' WHERE id = 1"
+        )
+        for invalid in (-1, 121, 1.5):
+            try:
+                connection.execute(
+                    "INSERT INTO chores (name, minimum_age) VALUES ('Bad', ?)",
+                    (invalid,),
+                )
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError(
+                    f"invalid minimum age {invalid!r} must be rejected"
+                )
+
+    command.downgrade(config, "0014_chore_classifications")
+
+    with read_connection(database_path) as connection:
+        member_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(family_members)")
+        }
+        chore_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(chores)")
+        }
+        assert "date_of_birth" not in member_columns
+        assert "minimum_age" not in chore_columns
+        revision = connection.execute(
+            "SELECT version_num FROM alembic_version"
+        ).fetchone()["version_num"]
+        assert revision == "0014_chore_classifications"

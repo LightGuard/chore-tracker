@@ -48,7 +48,7 @@ afterEach(() => {
 describe("family member manager", () => {
   it("lists, creates, and edits family members", async () => {
     const members: FamilyMember[] = [
-      { id: 1, display_name: "Alex", is_active: true },
+      { id: 1, display_name: "Alex", is_active: true, date_of_birth: null },
     ];
     const fetchMock = installFetch((url, init) => {
       if (url.endsWith("/family-members") && (!init || !init.method)) {
@@ -60,6 +60,7 @@ describe("family member manager", () => {
           id: 2,
           display_name: body.display_name,
           is_active: body.is_active,
+          date_of_birth: body.date_of_birth ?? null,
         };
         members.push(created);
         return jsonResponse(created, 201);
@@ -108,7 +109,7 @@ describe("family member manager", () => {
           String(url).endsWith("/family-members/1") &&
           init?.method === "PATCH" &&
           init.body ===
-            JSON.stringify({ display_name: "Alexandra", is_active: false })
+            JSON.stringify({ display_name: "Alexandra", is_active: false, date_of_birth: null })
         );
       }),
     ).toBe(true);
@@ -155,5 +156,76 @@ describe("family member manager", () => {
     const onSessionExpired = renderManager();
 
     await waitFor(() => expect(onSessionExpired).toHaveBeenCalledTimes(1));
+  });
+
+  it("creates and edits dates of birth and shows the current age", async () => {
+    const members: FamilyMember[] = [
+      { id: 1, display_name: "Alex", is_active: true, date_of_birth: null },
+    ];
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/family-members") && method === "GET") {
+        return jsonResponse(members);
+      }
+      if (url.endsWith("/family-members") && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        const created = {
+          id: 2,
+          display_name: body.display_name,
+          is_active: body.is_active,
+          date_of_birth: body.date_of_birth ?? null,
+        };
+        members.push(created);
+        return jsonResponse(created, 201);
+      }
+      if (url.endsWith("/family-members/1") && method === "PATCH") {
+        const body = JSON.parse(String(init?.body));
+        Object.assign(members[0], body);
+        return jsonResponse(members[0]);
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderManager();
+    expect(await screen.findByText("Alex")).toBeInTheDocument();
+
+    fireEvent.change(
+      screen.getByLabelText("New family member date of birth (optional)"),
+      { target: { value: "2018-11-25" } },
+    );
+    fireEvent.change(screen.getByLabelText("New family member name"), {
+      target: { value: "Casey" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add family member" }));
+
+    await screen.findByRole("article", { name: "Family member Casey" });
+    expect(
+      fetchMock.mock.calls.some(([url, init]) => {
+        if (!String(url).endsWith("/family-members")) return false;
+        if (init?.method !== "POST") return false;
+        const body = JSON.parse(String(init.body));
+        return body.display_name === "Casey" && body.date_of_birth === "2018-11-25";
+      }),
+    ).toBe(true);
+
+    const alexRow = screen.getByRole("article", {
+      name: "Family member Alex",
+    });
+    fireEvent.change(within(alexRow).getByLabelText("Date of birth (optional)"), {
+      target: { value: "2018-11-25" },
+    });
+    fireEvent.click(
+      within(alexRow).getByRole("button", { name: "Save family member" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([url, init]) => {
+          if (!String(url).endsWith("/family-members/1")) return false;
+          if (init?.method !== "PATCH") return false;
+          return JSON.parse(String(init.body)).date_of_birth === "2018-11-25";
+        }),
+      ).toBe(true),
+    );
   });
 });
