@@ -4,8 +4,10 @@ Thanks for helping. Chore Tracker is a self-hosted chore tracker for one
 household: a FastAPI + SQLite backend and a React + Vite frontend, deployed with
 Docker Compose or a single-replica Kubernetes chart.
 
-This guide covers the human workflow. Coding agents should also read
-[`AGENTS.md`](AGENTS.md), and everyone should skim
+This guide covers the human workflow. Use [`docs/ticket-refinement.md`](docs/ticket-refinement.md)
+to prepare implementation-ready issues. Coding agents should also read
+[`AGENTS.md`](AGENTS.md) and follow
+[`docs/agentic-development.md`](docs/agentic-development.md). Everyone should skim
 [`docs/development.md`](docs/development.md) and
 [`docs/architecture.md`](docs/architecture.md) before a first change.
 
@@ -86,17 +88,20 @@ import `api`. Put persistence in `adapters/sqlite/` and business rules in
 
 ## Making a change
 
-1. **Open or claim an issue.** Branches are named for the issue, e.g.
+1. **Refine the issue.** Establish the problem, desired outcome, testable
+   acceptance criteria, scope, constraints, dependencies, and verification
+   expectations. See [Ticket refinement](docs/ticket-refinement.md).
+2. **Open or claim an issue.** Branches are named for the issue, e.g.
    `feat-92-chore-weight`, `feat/90-report-reward-tracking`, or
    `docs/24-operations-docs`. Keep one logical change per branch and PR.
-2. **Write the test with the change.** Backend behavior belongs in `tests/`;
+3. **Write the test with the change.** Backend behavior belongs in `tests/`;
    frontend behavior in Vitest (`frontend/src/**/*.test.tsx`) or Playwright
    (`frontend/e2e/`) when it needs a real browser and API.
-3. **Update the docs in the same PR.** User-visible or operational behavior
+4. **Update the docs in the same PR.** User-visible or operational behavior
    changes belong in `docs/`. Add a row to the guide map in
    [`docs/README.md`](docs/README.md) if you add a guide.
-4. **Run the quality gates** (below) before pushing.
-5. **Open the PR** against `main` with a summary of the change, the motivation
+5. **Run the quality gates** (below) before pushing.
+6. **Open the PR** against `main` with a summary of the change, the motivation
    (link the issue), and the commands you ran. CI must be green.
 
 ## Schema changes
