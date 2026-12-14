@@ -48,7 +48,11 @@ def chores(count: int) -> list[RotationChore]:
 
 def assignments_for(week, child_count: int, chore_count: int):
     return plan_weekly_assignments(
-        members(child_count), chores(chore_count), week, FIRST_WEEK
+        members(child_count),
+        chores(chore_count),
+        week,
+        FIRST_WEEK,
+        generation_date=week,
     )
 
 
@@ -104,7 +108,11 @@ def test_inactive_members_and_chores_are_excluded():
     ]
 
     result = plan_weekly_assignments(
-        active_members, active_chores, FIRST_WEEK, FIRST_WEEK
+        active_members,
+        active_chores,
+        FIRST_WEEK,
+        FIRST_WEEK,
+        generation_date=FIRST_WEEK,
     )
 
     assert [(item.family_member_id, item.chore_id) for item in result] == [
@@ -124,7 +132,11 @@ def test_ordering_is_stable_and_uses_id_to_break_case_insensitive_ties():
     ]
 
     result = plan_weekly_assignments(
-        active_members, active_chores, FIRST_WEEK, FIRST_WEEK
+        active_members,
+        active_chores,
+        FIRST_WEEK,
+        FIRST_WEEK,
+        generation_date=FIRST_WEEK,
     )
 
     assert [(item.family_member_id, item.chore_id) for item in result] == [
@@ -137,7 +149,11 @@ def test_changes_to_active_catalog_apply_to_next_plan_only():
     original_members = members(2)
     original_chores = chores(3)
     original_week = plan_weekly_assignments(
-        original_members, original_chores, FIRST_WEEK, FIRST_WEEK
+        original_members,
+        original_chores,
+        FIRST_WEEK,
+        FIRST_WEEK,
+        generation_date=FIRST_WEEK,
     )
 
     next_members = [*original_members, RotationFamilyMember(3, "Child 3")]
@@ -146,7 +162,11 @@ def test_changes_to_active_catalog_apply_to_next_plan_only():
         RotationChore(4, "Chore 4", classification=ChoreClassification.PRIMARY),
     ]
     next_week = plan_weekly_assignments(
-        next_members, next_chores, date(2026, 11, 23), FIRST_WEEK
+        next_members,
+        next_chores,
+        date(2026, 11, 23),
+        FIRST_WEEK,
+        generation_date=date(2026, 11, 23),
     )
 
     assert [(item.family_member_id, item.chore_id) for item in original_week] == [
@@ -166,6 +186,7 @@ def test_no_active_members_produces_no_assignments():
         chores(0),
         FIRST_WEEK,
         FIRST_WEEK,
+        generation_date=FIRST_WEEK,
     )
 
     assert result == ()
@@ -185,6 +206,7 @@ def test_invalid_rotation_weeks_are_rejected():
             chores(1),
             week_start,
             first_week_start,
+            generation_date=week_start,
         )
 
 
@@ -199,7 +221,11 @@ def test_deactivation_changes_next_week_without_changing_existing_plan():
     active_members = members(3)
     active_chores = chores(3)
     existing_week = plan_weekly_assignments(
-        active_members, active_chores, FIRST_WEEK, FIRST_WEEK
+        active_members,
+        active_chores,
+        FIRST_WEEK,
+        FIRST_WEEK,
+        generation_date=FIRST_WEEK,
     )
 
     next_week = plan_weekly_assignments(
@@ -207,6 +233,7 @@ def test_deactivation_changes_next_week_without_changing_existing_plan():
         [active_chores[0], active_chores[2]],
         date(2026, 11, 23),
         FIRST_WEEK,
+        generation_date=date(2026, 11, 23),
     )
 
     assert [(item.family_member_id, item.chore_id) for item in existing_week] == [
@@ -239,7 +266,9 @@ def test_classification_controls_chore_eligibility():
             )
         ]
 
-        result = plan_weekly_assignments(members(1), catalog, FIRST_WEEK, FIRST_WEEK)
+        result = plan_weekly_assignments(
+            members(1), catalog, FIRST_WEEK, FIRST_WEEK, generation_date=FIRST_WEEK
+        )
 
         assert [item.chore_id for item in result] == expected_chore_ids, (
             classification,
@@ -259,7 +288,9 @@ def test_only_primary_chores_are_assigned():
         RotationChore(id=4, name="Loft"),
     ]
 
-    result = plan_weekly_assignments(members(4), catalog, FIRST_WEEK, FIRST_WEEK)
+    result = plan_weekly_assignments(
+        members(4), catalog, FIRST_WEEK, FIRST_WEEK, generation_date=FIRST_WEEK
+    )
 
     assert [(item.family_member_id, item.chore_id) for item in result] == [(1, 1)]
 
@@ -272,7 +303,9 @@ def test_unclassified_chores_are_not_eligible():
         ),
     ]
 
-    result = plan_weekly_assignments(members(2), catalog, FIRST_WEEK, FIRST_WEEK)
+    result = plan_weekly_assignments(
+        members(2), catalog, FIRST_WEEK, FIRST_WEEK, generation_date=FIRST_WEEK
+    )
 
     assert result == ()
 
@@ -286,7 +319,9 @@ def test_no_eligible_chores_produces_an_empty_plan():
         RotationChore(id=3, name="Loft"),
     ]
 
-    result = plan_weekly_assignments(members(2), catalog, FIRST_WEEK, FIRST_WEEK)
+    result = plan_weekly_assignments(
+        members(2), catalog, FIRST_WEEK, FIRST_WEEK, generation_date=FIRST_WEEK
+    )
 
     assert result == ()
 
@@ -319,7 +354,9 @@ def test_children_without_a_primary_chore_are_left_out_of_the_plan():
         ),
     ]
 
-    result = plan_weekly_assignments(members(3), catalog, FIRST_WEEK, FIRST_WEEK)
+    result = plan_weekly_assignments(
+        members(3), catalog, FIRST_WEEK, FIRST_WEEK, generation_date=FIRST_WEEK
+    )
 
     assert [(item.family_member_id, item.chore_id) for item in result] == [(1, 1)]
     assert 2 not in {item.family_member_id for item in result}

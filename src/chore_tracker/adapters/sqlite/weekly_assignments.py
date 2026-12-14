@@ -90,7 +90,11 @@ class SQLiteWeeklyAssignmentPersistence:
         return tuple(assignments)
 
     def generate(
-        self, week_start: date, week_end: date, generated_on: date
+        self,
+        week_start: date,
+        week_end: date,
+        generated_on: date,
+        generation_date: date | None = None,
     ) -> WeeklyAssignmentGenerationResult:
         with transaction(self._database_path) as connection:
             # Serialize competing generators before checking the unique week record.
@@ -126,9 +130,15 @@ class SQLiteWeeklyAssignmentPersistence:
                     id=row["id"],
                     display_name=row["display_name"],
                     is_active=bool(row["is_active"]),
+                    date_of_birth=(
+                        date.fromisoformat(row["date_of_birth"])
+                        if row["date_of_birth"] is not None
+                        else None
+                    ),
                 )
                 for row in connection.execute(
-                    """SELECT id, display_name, is_active FROM family_members
+                    """SELECT id, display_name, date_of_birth, is_active
+                       FROM family_members
                        WHERE is_active = 1 ORDER BY display_name COLLATE NOCASE, id"""
                 ).fetchall()
             ]
@@ -138,14 +148,20 @@ class SQLiteWeeklyAssignmentPersistence:
                     name=row["name"],
                     is_active=bool(row["is_active"]),
                     classification=parse_classification(row["classification"]),
+                    minimum_age=row["minimum_age"],
                 )
                 for row in connection.execute(
-                    """SELECT id, name, is_active, classification FROM chores
+                    """SELECT id, name, is_active, classification, minimum_age
+                       FROM chores
                        WHERE is_active = 1 ORDER BY name COLLATE NOCASE, id"""
                 ).fetchall()
             ]
             plan = plan_weekly_assignments(
-                family_members, chores, week_start, rotation_anchor
+                family_members,
+                chores,
+                week_start,
+                rotation_anchor,
+                generation_date=generation_date or generated_on,
             )
 
             connection.execute(

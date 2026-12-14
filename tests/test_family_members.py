@@ -233,3 +233,62 @@ def test_deactivation_preserves_historical_assignment_and_completion(
 
     assert assignment["family_member_id"] == member["id"]
     assert completion["is_completed"] == 1
+
+
+def test_family_member_date_of_birth_round_trips_and_validates(tmp_path, monkeypatch):
+    client, _ = prepare_client(tmp_path, monkeypatch)
+    headers = admin_headers()
+
+    created = client.post(
+        "/family-members",
+        json={"display_name": "Alex", "date_of_birth": "2018-11-25"},
+        headers=headers,
+    )
+    assert created.status_code == 201
+    assert created.json()["date_of_birth"] == "2018-11-25"
+    member_id = created.json()["id"]
+
+    without_dob = client.post(
+        "/family-members", json={"display_name": "Zoe"}, headers=headers
+    )
+    assert without_dob.status_code == 201
+    assert without_dob.json()["date_of_birth"] is None
+
+    updated = client.patch(
+        f"/family-members/{member_id}",
+        json={"date_of_birth": "2019-01-01"},
+        headers=headers,
+    )
+    assert updated.status_code == 200
+    assert updated.json()["date_of_birth"] == "2019-01-01"
+
+    listed = client.get("/family-members").json()
+    assert {m["id"]: m["date_of_birth"] for m in listed} == {
+        member_id: "2019-01-01",
+        without_dob.json()["id"]: None,
+    }
+
+    assert (
+        client.post(
+            "/family-members",
+            json={"display_name": "Bad", "date_of_birth": "not-a-date"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/family-members/{member_id}",
+            json={"date_of_birth": "2026-13-01"},
+            headers=headers,
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            f"/family-members/{member_id}",
+            json={"date_of_birth": None, "display_name": None},
+            headers=headers,
+        ).status_code
+        == 422
+    )

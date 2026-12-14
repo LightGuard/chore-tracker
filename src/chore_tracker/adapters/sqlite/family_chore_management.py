@@ -17,8 +17,8 @@ class SQLiteFamilyChoreManagementPersistence:
     @staticmethod
     def _family_member(connection, family_member_id: int):
         row = connection.execute(
-            """SELECT id, display_name, is_active, created_at, updated_at
-               FROM family_members WHERE id = ?""",
+            """SELECT id, display_name, date_of_birth, is_active, created_at,
+               updated_at FROM family_members WHERE id = ?""",
             (family_member_id,),
         ).fetchone()
         return (
@@ -30,8 +30,8 @@ class SQLiteFamilyChoreManagementPersistence:
     @staticmethod
     def _chore(connection, chore_id: int):
         row = connection.execute(
-            """SELECT id, name, description, weight, classification, is_active,
-                      created_at, updated_at
+            """SELECT id, name, description, weight, classification,
+                      minimum_age, is_active, created_at, updated_at
                FROM chores WHERE id = ?""",
             (chore_id,),
         ).fetchone()
@@ -82,18 +82,20 @@ class SQLiteFamilyChoreManagementPersistence:
     def list_family_members(self) -> list[dict[str, Any]]:
         with transaction(self._database_path) as connection:
             rows = connection.execute(
-                """SELECT id, display_name, is_active, created_at, updated_at
-                   FROM family_members
+                """SELECT id, display_name, date_of_birth, is_active,
+                          created_at, updated_at FROM family_members
                    ORDER BY display_name COLLATE NOCASE, id"""
             ).fetchall()
             return [{**dict(row), "is_active": bool(row["is_active"])} for row in rows]
 
-    def create_family_member(self, display_name: str, is_active: bool):
+    def create_family_member(
+        self, display_name: str, is_active: bool, date_of_birth: str | None
+    ):
         with transaction(self._database_path) as connection:
             member_id = connection.execute(
-                """INSERT INTO family_members (display_name, is_active)
-                   VALUES (?, ?)""",
-                (display_name, int(is_active)),
+                """INSERT INTO family_members (display_name, is_active, date_of_birth)
+                   VALUES (?, ?, ?)""",
+                (display_name, int(is_active), date_of_birth),
             ).lastrowid
             if member_id is None:
                 raise RuntimeError("The family member insert did not return an ID")
@@ -125,14 +127,20 @@ class SQLiteFamilyChoreManagementPersistence:
             return [self._serialize_chore(connection, row["id"]) for row in ids]
 
     def create_chore(
-        self, name: str, description: str, weight: int, classification: str
+        self,
+        name: str,
+        description: str,
+        weight: int,
+        classification: str,
+        minimum_age: int | None,
     ):
         with transaction(self._database_path) as connection:
             chore_id = connection.execute(
                 """INSERT INTO chores
-                   (name, description, is_active, weight, classification)
-                   VALUES (?, ?, 0, ?, ?)""",
-                (name, description, weight, classification),
+                   (name, description, is_active, weight, classification,
+                    minimum_age)
+                   VALUES (?, ?, 0, ?, ?, ?)""",
+                (name, description, weight, classification, minimum_age),
             ).lastrowid
             if chore_id is None:
                 raise RuntimeError("The chore insert did not return an ID")

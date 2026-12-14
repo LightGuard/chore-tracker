@@ -484,3 +484,70 @@ def test_service_validates_weight_for_direct_callers(tmp_path, monkeypatch):
             service.update_chore(chore["id"], {"weight": invalid})
         assert error.value.code == "invalid_weight"
     assert service.get_chore(chore["id"])["weight"] == 1
+
+
+def test_chore_minimum_age_defaults_validates_and_clears(tmp_path, monkeypatch):
+    client, _ = prepare_client(tmp_path, monkeypatch)
+    headers = admin_headers()
+
+    defaulted = client.post(
+        "/chores",
+        json={"name": "Kitchen", "classification": "primary"},
+        headers=headers,
+    )
+    assert defaulted.status_code == 201
+    assert defaulted.json()["minimum_age"] is None
+
+    aged = client.post(
+        "/chores",
+        json={
+            "name": "Bathroom",
+            "classification": "primary",
+            "minimum_age": 12,
+        },
+        headers=headers,
+    )
+    assert aged.status_code == 201
+    assert aged.json()["minimum_age"] == 12
+    chore_id = aged.json()["id"]
+
+    fetched = client.get(f"/chores/{chore_id}", headers=headers).json()
+    assert fetched["minimum_age"] == 12
+
+    zero = client.patch(f"/chores/{chore_id}", json={"minimum_age": 0}, headers=headers)
+    assert zero.status_code == 200
+    assert zero.json()["minimum_age"] == 0
+
+    cleared = client.patch(
+        f"/chores/{chore_id}", json={"minimum_age": None}, headers=headers
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["minimum_age"] is None
+
+    for invalid in (-1, 121, 1.5, "10", True):
+        assert (
+            client.patch(
+                f"/chores/{chore_id}", json={"minimum_age": invalid}, headers=headers
+            ).status_code
+            == 422
+        )
+    assert (
+        client.post(
+            "/chores",
+            json={
+                "name": "Yard",
+                "classification": "primary",
+                "minimum_age": 121,
+            },
+            headers=headers,
+        ).status_code
+        == 422
+    )
+
+    # Nulls remain rejected for fields that are not clearable.
+    assert (
+        client.patch(
+            f"/chores/{chore_id}", json={"name": None}, headers=headers
+        ).status_code
+        == 422
+    )

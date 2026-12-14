@@ -15,6 +15,8 @@ from chore_tracker.application.services.family_chore_management import (
     CHORE_WEIGHT_MAX,
     CHORE_WEIGHT_MIN,
     DEFAULT_CHORE_WEIGHT,
+    MINIMUM_AGE_MAX,
+    MINIMUM_AGE_MIN,
     FamilyChoreManagementService,
     ManagementError,
 )
@@ -36,6 +38,12 @@ class ChoreCreate(BaseModel):
     )
     is_active: bool = False
     classification: ChoreClassification
+    minimum_age: int | None = Field(
+        default=None,
+        ge=MINIMUM_AGE_MIN,
+        le=MINIMUM_AGE_MAX,
+        strict=True,
+    )
 
 
 class ChoreUpdate(BaseModel):
@@ -50,6 +58,12 @@ class ChoreUpdate(BaseModel):
     )
     is_active: bool | None = None
     classification: ChoreClassification | None = None
+    minimum_age: int | None = Field(
+        default=None,
+        ge=MINIMUM_AGE_MIN,
+        le=MINIMUM_AGE_MAX,
+        strict=True,
+    )
 
 
 class ChecklistItemCreate(BaseModel):
@@ -89,6 +103,7 @@ def _call(operation, *args, **kwargs):
             "invalid_order": 422,
             "chore_requires_checklist": 422,
             "invalid_weight": 422,
+            "invalid_minimum_age": 422,
             "invalid_classification": 422,
             "active_checklist_required": 409,
             "last_active_item": 409,
@@ -117,6 +132,7 @@ def create_chore(
         body.is_active,
         body.weight,
         classification=body.classification.value,
+        minimum_age=body.minimum_age,
     )
 
 
