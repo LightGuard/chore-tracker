@@ -105,7 +105,9 @@ export function AssignmentGenerator({ onSessionExpired }: Props) {
             snapshots as the scheduled rollover, and repeating a week leaves its
             existing assignments unchanged. Only Primary chores join the
             rotation, and a child can end a week without a chore when there are
-            not enough eligible chores.
+            not enough eligible chores. Minimum ages are judged on the day
+            generation runs, so a chore stays unassigned for a week when no
+            active child is old enough yet.
           </Text>
         </View>
 

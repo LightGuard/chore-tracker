@@ -12,6 +12,7 @@ import {
   View,
 } from "reshaped";
 import { ApiError } from "../api/client";
+import { formatCurrentAge } from "./age";
 import {
   createFamilyMember,
   isUnauthorized,
@@ -19,6 +20,12 @@ import {
   updateFamilyMember,
   type FamilyMember,
 } from "./api";
+
+type FamilyMemberChanges = {
+  display_name: string;
+  is_active: boolean;
+  date_of_birth: string;
+};
 
 type Props = {
   onSessionExpired: () => void;
@@ -32,6 +39,7 @@ export function FamilyMemberManager({ onSessionExpired }: Props) {
   const [members, setMembers] = useState<FamilyMember[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [newMemberActive, setNewMemberActive] = useState(true);
+  const [newDateOfBirth, setNewDateOfBirth] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -82,16 +90,15 @@ export function FamilyMemberManager({ onSessionExpired }: Props) {
       await createFamilyMember({
         displayName: cleaned,
         isActive: newMemberActive,
+        dateOfBirth: newDateOfBirth || null,
       });
       setDisplayName("");
       setNewMemberActive(true);
+      setNewDateOfBirth("");
     });
   }
 
-  async function handleUpdate(
-    member: FamilyMember,
-    changes: { display_name: string; is_active: boolean },
-  ) {
+  async function handleUpdate(member: FamilyMember, changes: FamilyMemberChanges) {
     const cleaned = changes.display_name.trim();
     if (!cleaned) {
       setError("Display name must not be blank.");
@@ -101,6 +108,7 @@ export function FamilyMemberManager({ onSessionExpired }: Props) {
       updateFamilyMember(member.id, {
         display_name: cleaned,
         is_active: changes.is_active,
+        date_of_birth: changes.date_of_birth || null,
       }),
     );
   }
@@ -158,6 +166,21 @@ export function FamilyMemberManager({ onSessionExpired }: Props) {
                     inputAttributes={{ required: true }}
                   />
                 </FormControl>
+                <FormControl id="new-family-member-date-of-birth">
+                  <FormControl.Label>
+                    New family member date of birth (optional)
+                  </FormControl.Label>
+                  <TextField
+                    name="date_of_birth"
+                    value={newDateOfBirth}
+                    onChange={({ value }) => setNewDateOfBirth(value)}
+                    inputAttributes={{ type: "date" }}
+                  />
+                  <Text variant="caption-1" color="neutral-faded">
+                    Used only to check minimum-age chores during weekly
+                    generation. Leave empty when unknown.
+                  </Text>
+                </FormControl>
                 <Switch
                   name="new-family-member-active"
                   checked={newMemberActive}
@@ -199,7 +222,7 @@ export function FamilyMemberManager({ onSessionExpired }: Props) {
               <div className="admin-member-grid">
                 {members.map((member) => (
                   <FamilyMemberRow
-                    key={`${member.id}-${member.display_name}-${member.is_active}`}
+                    key={`${member.id}-${member.display_name}-${member.is_active}-${member.date_of_birth ?? ""}`}
                     member={member}
                     busy={busy}
                     onSave={(changes) => handleUpdate(member, changes)}
@@ -217,12 +240,14 @@ export function FamilyMemberManager({ onSessionExpired }: Props) {
 type RowProps = {
   member: FamilyMember;
   busy: boolean;
-  onSave: (changes: { display_name: string; is_active: boolean }) => void;
+  onSave: (changes: FamilyMemberChanges) => void;
 };
 
 function FamilyMemberRow({ member, busy, onSave }: RowProps) {
   const [displayName, setDisplayName] = useState(member.display_name);
   const [isActive, setIsActive] = useState(member.is_active);
+  const [dateOfBirth, setDateOfBirth] = useState(member.date_of_birth ?? "");
+  const currentAge = formatCurrentAge(dateOfBirth || null);
 
   return (
     <Card
@@ -246,6 +271,11 @@ function FamilyMemberRow({ member, busy, onSave }: RowProps) {
           <Badge color={isActive ? "positive" : "neutral"} variant="faded">
             {isActive ? "Active" : "Inactive"}
           </Badge>
+          {currentAge && (
+            <Badge color="primary" variant="faded">
+              {currentAge}
+            </Badge>
+          )}
         </View>
         <View gap={2}>
           <FormControl id={`family-member-name-${member.id}`}>
@@ -256,6 +286,20 @@ function FamilyMemberRow({ member, busy, onSave }: RowProps) {
               onChange={({ value }) => setDisplayName(value)}
               inputAttributes={{ required: true }}
             />
+          </FormControl>
+          <FormControl id={`family-member-date-of-birth-${member.id}`}>
+            <FormControl.Label>Date of birth (optional)</FormControl.Label>
+            <TextField
+              name="date_of_birth"
+              value={dateOfBirth}
+              onChange={({ value }) => setDateOfBirth(value)}
+              inputAttributes={{ type: "date" }}
+            />
+            <Text variant="caption-1" color="neutral-faded">
+              {currentAge
+                ? `${currentAge} today. A child reaches a minimum age on their birthday.`
+                : "No date of birth recorded. This child cannot be auto-assigned chores with a minimum age."}
+            </Text>
           </FormControl>
           <Switch
             name={`family-member-active-${member.id}`}
@@ -271,6 +315,7 @@ function FamilyMemberRow({ member, busy, onSave }: RowProps) {
                 onSave({
                   display_name: displayName,
                   is_active: isActive,
+                  date_of_birth: dateOfBirth,
                 })
               }
             >

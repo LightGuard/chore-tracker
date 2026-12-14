@@ -14,6 +14,7 @@ import {
   View,
 } from "reshaped";
 import { ApiError } from "../api/client";
+import { minimumAgeLabel } from "./age";
 import {
   addChecklistItem,
   createChore,
@@ -42,6 +43,12 @@ const CHORE_WEIGHT_ERROR =
   `Weight must be a whole number between ${CHORE_WEIGHT_MIN} ` +
   `and ${CHORE_WEIGHT_MAX}.`;
 
+const MINIMUM_AGE_MIN = 0;
+const MINIMUM_AGE_MAX = 120;
+const MINIMUM_AGE_ERROR =
+  `Minimum age must be a whole number between ${MINIMUM_AGE_MIN} ` +
+  `and ${MINIMUM_AGE_MAX}, or left empty for no minimum.`;
+
 const CLASSIFICATION_OPTIONS: { value: ChoreClassification; label: string }[] = [
   { value: "primary", label: "Primary" },
   { value: "secondary", label: "Secondary" },
@@ -58,6 +65,20 @@ function classificationLabel(classification: ChoreClassification | null): string
     CLASSIFICATION_OPTIONS.find((option) => option.value === classification)?.label ??
     "Unclassified"
   );
+}
+
+function parseMinimumAge(raw: string): number | null | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  if (
+    !Number.isInteger(value) ||
+    value < MINIMUM_AGE_MIN ||
+    value > MINIMUM_AGE_MAX
+  ) {
+    return undefined;
+  }
+  return value;
 }
 
 function parseWeight(raw: string): number | null {
@@ -82,6 +103,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
   const [classification, setClassification] = useState<ChoreClassification>(
     "primary",
   );
+  const [minimumAge, setMinimumAge] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -133,16 +155,23 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setError(CHORE_WEIGHT_ERROR);
       return;
     }
+    const parsedMinimumAge = parseMinimumAge(minimumAge);
+    if (parsedMinimumAge === undefined) {
+      setError(MINIMUM_AGE_ERROR);
+      return;
+    }
     await run(async () => {
       await createChore({
         name: cleaned,
         description: description.trim(),
         weight: parsedWeight,
         classification,
+        minimumAge: parsedMinimumAge,
       });
       setName("");
       setDescription("");
       setWeight("1");
+      setMinimumAge("");
     });
   }
 
@@ -153,6 +182,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
       description: string;
       weight: string;
       classification: string;
+      minimumAge: string;
     },
   ) {
     const cleaned = changes.name.trim();
@@ -165,6 +195,11 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setError(CHORE_WEIGHT_ERROR);
       return;
     }
+    const parsedMinimumAge = parseMinimumAge(changes.minimumAge);
+    if (parsedMinimumAge === undefined) {
+      setError(MINIMUM_AGE_ERROR);
+      return;
+    }
     const nextClassification = isChoreClassification(changes.classification)
       ? changes.classification
       : null;
@@ -173,6 +208,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
         name: cleaned,
         description: changes.description.trim(),
         weight: parsedWeight,
+        minimum_age: parsedMinimumAge,
         ...(nextClassification ? { classification: nextClassification } : {}),
       }),
     );
@@ -260,8 +296,10 @@ export function ChoreManager({ onSessionExpired }: Props) {
             rather than required for daily completion. Primary chores join the
             weekly rotation; secondary and tertiary chores stay in the catalog
             only. A chore marked Unclassified is left out of the weekly
-            rotation until an administrator classifies it. Catalog edits never
-            rewrite historical assignments.
+            rotation until an administrator classifies it. A minimum age limits
+            automatic weekly generation to children who have reached it; leave
+            it empty for no minimum. Catalog edits never rewrite historical
+            assignments.
           </Text>
         </View>
 
@@ -311,6 +349,21 @@ export function ChoreManager({ onSessionExpired }: Props) {
                   />
                   <Text variant="caption-1" color="neutral-faded">
                     0 means no reward weight; 1 is the baseline.
+                  </Text>
+                </FormControl>
+                <FormControl id="new-chore-minimum-age">
+                  <FormControl.Label>
+                    New chore minimum age (optional)
+                  </FormControl.Label>
+                  <TextField
+                    name="minimum_age"
+                    value={minimumAge}
+                    onChange={({ value }) => setMinimumAge(value)}
+                    inputAttributes={{ type: "number", step: "any" }}
+                  />
+                  <Text variant="caption-1" color="neutral-faded">
+                    Leave empty for no minimum age. Generation judges age on
+                    the day it runs.
                   </Text>
                 </FormControl>
                 <FormControl id="new-chore-classification">
@@ -403,6 +456,7 @@ type ChoreCardProps = {
     description: string;
     weight: string;
     classification: string;
+    minimumAge: string;
   }) => void;
   onToggle: () => void;
   onAddItem: (label: string, isRequired: boolean) => void;
@@ -428,6 +482,9 @@ function ChoreCard({
   const [description, setDescription] = useState(chore.description);
   const [weight, setWeight] = useState(String(chore.weight));
   const [classification, setClassification] = useState(chore.classification ?? "");
+  const [minimumAge, setMinimumAge] = useState(
+    chore.minimum_age === null ? "" : String(chore.minimum_age),
+  );
   const [newItemLabel, setNewItemLabel] = useState("");
   const [newItemRequired, setNewItemRequired] = useState(true);
 
@@ -437,6 +494,10 @@ function ChoreCard({
   useEffect(
     () => setClassification(chore.classification ?? ""),
     [chore.classification],
+  );
+  useEffect(
+    () => setMinimumAge(chore.minimum_age === null ? "" : String(chore.minimum_age)),
+    [chore.minimum_age],
   );
 
   const activeItems = chore.checklist_items.filter((item) => item.is_active);
@@ -473,6 +534,9 @@ function ChoreCard({
             >
               {classificationLabel(chore.classification)}
             </Badge>
+            <Badge color="neutral" variant="faded">
+              {minimumAgeLabel(chore.minimum_age)}
+            </Badge>
           </View>
         </View>
 
@@ -506,6 +570,19 @@ function ChoreCard({
               0 means no reward weight; 1 is the baseline.
             </Text>
           </FormControl>
+          <FormControl id={`chore-minimum-age-${chore.id}`}>
+            <FormControl.Label>Minimum age (optional)</FormControl.Label>
+            <TextField
+              name={`minimum-age-${chore.id}`}
+              value={minimumAge}
+              onChange={({ value }) => setMinimumAge(value)}
+              inputAttributes={{ type: "number", step: "any" }}
+            />
+            <Text variant="caption-1" color="neutral-faded">
+              Leave empty for no minimum age. Applies to later generated weeks
+              only.
+            </Text>
+          </FormControl>
           <FormControl id={`chore-classification-${chore.id}`}>
             <FormControl.Label>Classification</FormControl.Label>
             <Select
@@ -528,7 +605,9 @@ function ChoreCard({
           <View direction="row" gap={2} wrap>
             <Button
               disabled={busy}
-              onClick={() => onSave({ name, description, weight, classification })}
+              onClick={() =>
+                onSave({ name, description, weight, classification, minimumAge })
+              }
             >
               Save chore details
             </Button>

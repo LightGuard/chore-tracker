@@ -92,3 +92,35 @@ describe("updateChore", () => {
     expect(JSON.parse(bodies[0])).toEqual({ classification: "tertiary" });
   });
 });
+
+describe("minimum age payloads", () => {
+  it("POSTs a minimum age on create and null when cleared", async () => {
+    const bodies: string[] = [];
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, init?: RequestInit) => {
+        bodies.push(String(init?.body));
+        return new Response(JSON.stringify({}), {
+          status: 201,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createChore({
+      name: "Bathroom",
+      description: "Clean the bathroom.",
+      weight: 1,
+      classification: "primary",
+      minimumAge: 12,
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE_URL}/chores`,
+      expect.objectContaining({ method: "POST", credentials: "include" }),
+    );
+    expect(JSON.parse(bodies[0]).minimum_age).toBe(12);
+
+    await updateChore(3, { minimum_age: null });
+    expect(JSON.parse(bodies[1])).toEqual({ minimum_age: null });
+  });
+});

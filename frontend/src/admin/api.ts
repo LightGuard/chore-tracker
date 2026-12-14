@@ -4,6 +4,7 @@ export type FamilyMember = {
   id: number;
   display_name: string;
   is_active: boolean;
+  date_of_birth: string | null;
 };
 
 export type ManagedChecklistItem = {
@@ -23,6 +24,7 @@ export type ManagedChore = {
   weight: number;
   is_active: boolean;
   classification: ChoreClassification | null;
+  minimum_age: number | null;
   checklist_items: ManagedChecklistItem[];
 };
 
@@ -37,19 +39,27 @@ export function listFamilyMembers(): Promise<FamilyMember[]> {
 export function createFamilyMember(args: {
   displayName: string;
   isActive: boolean;
+  dateOfBirth?: string | null;
 }): Promise<FamilyMember> {
   return apiRequest<FamilyMember>("/family-members", {
     method: "POST",
     body: JSON.stringify({
       display_name: args.displayName,
       is_active: args.isActive,
+      ...(args.dateOfBirth !== undefined
+        ? { date_of_birth: args.dateOfBirth }
+        : {}),
     }),
   });
 }
 
 export function updateFamilyMember(
   familyMemberId: number,
-  changes: { display_name?: string; is_active?: boolean },
+  changes: {
+    display_name?: string;
+    is_active?: boolean;
+    date_of_birth?: string | null;
+  },
 ): Promise<FamilyMember> {
   return apiRequest<FamilyMember>(`/family-members/${familyMemberId}`, {
     method: "PATCH",
@@ -66,10 +76,19 @@ export function createChore(args: {
   description: string;
   weight: number;
   classification: ChoreClassification;
+  minimumAge?: number | null;
 }): Promise<ManagedChore> {
   return apiRequest<ManagedChore>("/chores", {
     method: "POST",
-    body: JSON.stringify(args),
+    body: JSON.stringify({
+      name: args.name,
+      description: args.description,
+      weight: args.weight,
+      classification: args.classification,
+      ...(args.minimumAge !== undefined
+        ? { minimum_age: args.minimumAge }
+        : {}),
+    }),
   });
 }
 
@@ -81,6 +100,7 @@ export function updateChore(
     weight?: number;
     is_active?: boolean;
     classification?: ChoreClassification;
+    minimum_age?: number | null;
   },
 ): Promise<ManagedChore> {
   return apiRequest<ManagedChore>(`/chores/${choreId}`, {
