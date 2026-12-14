@@ -15,7 +15,7 @@ CHORE_WEIGHT_MAX = 10
 DEFAULT_CHORE_WEIGHT = 1
 MINIMUM_AGE_MIN = 0
 MINIMUM_AGE_MAX = 120
-CLEARABLE_FIELDS = frozenset({"minimum_age"})
+CLEARABLE_FIELDS = frozenset({"minimum_age", "date_of_birth"})
 
 
 class ManagementError(Exception):

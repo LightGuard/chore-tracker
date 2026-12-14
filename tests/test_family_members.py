@@ -292,3 +292,22 @@ def test_family_member_date_of_birth_round_trips_and_validates(tmp_path, monkeyp
         ).status_code
         == 422
     )
+
+    # Clearing only the date of birth is valid; other nulls still fail above.
+    cleared = client.patch(
+        f"/family-members/{member_id}",
+        json={"date_of_birth": None},
+        headers=headers,
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["date_of_birth"] is None
+
+    # Renaming a member with no date of birth must not fail on the null DOB
+    # the admin UI sends alongside the rename.
+    renamed = client.patch(
+        f"/family-members/{without_dob.json()['id']}",
+        json={"display_name": "Zoe Jones", "date_of_birth": None},
+        headers=headers,
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["display_name"] == "Zoe Jones"

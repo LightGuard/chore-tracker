@@ -712,7 +712,7 @@ Create body:
 `classification` is required on create and must be `primary`, `secondary`, or
 `tertiary`. `minimum_age` is optional on create and update: send a whole
 number from 0 to 120 to set or change it, and send `null` on update to clear
-it (the only field that accepts `null`). Chore responses include
+it (one of the only fields that accepts `null`). Chore responses include
 `minimum_age` (`null` when unset). Fractions, booleans, strings, and values
 outside 0-120 are rejected with HTTP 422. See
 [minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
