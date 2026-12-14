@@ -452,6 +452,55 @@ def reset_lifecycle_catalog() -> dict[str, dict[str, int]]:
     return catalog
 
 
+def seed_age_eligibility_scenario() -> dict[str, dict[str, int]]:
+    """Seed Alex (old enough) and Zoe (too young) plus a minimum-age chore."""
+    reset_database()
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        members: dict[str, int] = {}
+        for name, date_of_birth in (("Alex", "2012-01-01"), ("Zoe", "2020-01-01")):
+            member_id = connection.execute(
+                "INSERT INTO family_members (display_name, is_active, date_of_birth) "
+                "VALUES (?, 1, ?)",
+                (name, date_of_birth),
+            ).lastrowid
+            if member_id is None:
+                raise RuntimeError(
+                    "The age scenario member insert did not return an ID"
+                )
+            members[name] = member_id
+
+        chores: dict[str, int] = {}
+        for name, minimum_age, label in (
+            ("Bathroom", 12, "Clean sink"),
+            ("Kitchen", None, "Sweep floor"),
+        ):
+            chore_id = connection.execute(
+                """INSERT INTO chores (
+                    name, description, is_active, classification, minimum_age
+                )
+                   VALUES (?, ?, 1, 'primary', ?)""",
+                (name, f"Clean the {name.lower()}.", minimum_age),
+            ).lastrowid
+            if chore_id is None:
+                raise RuntimeError("The age scenario chore insert did not return an ID")
+            connection.execute(
+                "INSERT INTO chore_checklist_items "
+                "(chore_id, label, position, is_active) "
+                "VALUES (?, ?, 0, 1)",
+                (chore_id, label),
+            )
+            chores[name] = chore_id
+
+        connection.commit()
+    finally:
+        connection.close()
+    set_test_today(E2E_TODAY)
+    return {"members": members, "chores": chores}
+
+
 def reset_rollover_scenario() -> dict[str, dict[str, int]]:
     """Seed prior-week assignments and completions without generating its report."""
     reset_database()
@@ -1068,6 +1117,10 @@ def install_test_hooks():
     def reset_optional_checklist_scenario() -> dict[str, object]:
         return seed_optional_checklist_fixture()
 
+    @router.post("/scenario/age-eligibility", include_in_schema=False)
+    def reset_age_eligibility_scenario() -> dict[str, dict[str, int]]:
+        return seed_age_eligibility_scenario()
+
     @router.post("/scenario/rollover", include_in_schema=False)
     def reset_rollover_fixture() -> dict[str, dict[str, int]]:
         return reset_rollover_scenario()
@@ -1131,6 +1184,22 @@ def install_test_hooks():
         return report_payload(report)
 
     app.include_router(router)
+    # Manual generation judges minimum-age eligibility on today; freeze it
+    # alongside the child-facing date so browser fixtures are deterministic.
+    from chore_tracker.adapters.sqlite.weekly_assignments import (
+        SQLiteWeeklyAssignmentPersistence,
+    )
+    from chore_tracker.application.services.weekly_assignment_generation import (
+        WeeklyAssignmentGenerationService,
+    )
+
+    app.state.assignment_generation_service_factory = lambda: (
+        WeeklyAssignmentGenerationService(
+            SQLiteWeeklyAssignmentPersistence(DATABASE_PATH),
+            REPORT_TIMEZONE,
+            today=lambda: test_today,
+        )
+    )
     app.state.child_views_today = lambda: test_today
     # Claim availability reads a local clock (date plus the 20:00 takeover
     # rule). Keep the frozen fixture date at a pre-20:00 hour so existing

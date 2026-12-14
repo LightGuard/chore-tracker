@@ -117,8 +117,8 @@ All timestamps are stored as UTC text. Local dates are ISO calendar dates in
 | `administrator_sessions` | Hashed opaque session tokens with expiry |
 | `authentication_challenges` | One-use registration/authentication challenges with expiry |
 | `administrator_enrollment_tokens` | One-use second-administrator invitation tokens |
-| `family_members` | Deactivatable child profiles and saved theme |
-| `chores` | Deactivatable chore catalog entries with a reward-neutral 0-10 weight and a nullable classification (`primary`, `secondary`, or `tertiary`); `NULL` means unclassified |
+| `family_members` | Deactivatable child profiles, saved theme, and optional date of birth |
+| `chores` | Deactivatable chore catalog entries with a reward-neutral 0-10 weight, a nullable classification (`primary`, `secondary`, or `tertiary`; `NULL` means unclassified), and an optional minimum age (`NULL` means no minimum) |
 | `chore_checklist_items` | Ordered, deactivatable checklist definitions with a required/optional flag |
 
 No private key material is stored. A passkey's private key stays with the
@@ -129,6 +129,17 @@ The `chores.classification` column holds `primary`, `secondary`, or
 classified. The migration that adds the column leaves every pre-existing chore
 unclassified and rewrites no chore, assignment, or snapshot row, so an upgraded
 household sees its chores skipped until an administrator classifies them.
+
+The `family_members.date_of_birth` column holds an optional ISO calendar
+date, and `chores.minimum_age` holds an optional whole-number age from 0
+to 120. Both are nullable: the migration that adds them rewrites no row, so
+an upgraded household keeps today's eligibility until an administrator sets
+values. Age is always calculated from the date of birth on the local
+generation date in `CHORE_TRACKER_REPORT_TIMEZONE`; it is never stored. A
+child with no date of birth stays eligible for chores without a minimum age
+and is skipped only when a minimum age is set. Catalog edits affect weeks
+generated afterwards only; existing assignments and snapshots are unchanged.
+See [minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
 
 ### Assignment and completion history
 
@@ -239,6 +250,10 @@ These contracts are enforced in code, tests, and database triggers.
     is assigned to at most one child. When there are fewer eligible chores than
     active children, the remaining children receive no chore for that week
     instead of the week failing. Unclassified chores never participate.
+12. **Minimum ages gate automatic generation only.** A chore with a
+    minimum age is auto-assigned only to a child who has reached that age
+    on the local generation date. One-day claims and any future explicit
+    administrator assignment override are not age-gated.
 
 ## Weekly rotation
 
