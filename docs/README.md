@@ -11,8 +11,10 @@ to run, change, deploy, or recover the application.
 1. [README](../README.md) - purpose, MVP scope, architecture summary, quick start.
 2. [Development](development.md) - clean setup, configuration, Tilt, and tests.
 3. [Architecture](architecture.md) - layers, data model, immutability, and rollover.
-4. [API](api.md) or [Themes](themes.md) - depending on the change.
-5. [Operations](operations.md) - how the running application is administered.
+4. [Ticket refinement](ticket-refinement.md) - turn requests into implementation-ready issues.
+5. [Agentic development](agentic-development.md) - local coding-agent workflow and delegation.
+6. [API](api.md) or [Themes](themes.md) - depending on the change.
+7. [Operations](operations.md) - how the running application is administered.
 
 **Operator**
 
@@ -42,6 +44,8 @@ See [Operations](operations.md#after-the-chore-classification-upgrade).
 | Guide | Audience | Contents |
 | --- | --- | --- |
 | [Development](development.md) | Contributors | Prerequisites, clean checkout, configuration, Tilt, quality gates, browser tests, CI |
+| [Ticket refinement](ticket-refinement.md) | Maintainers and contributors | Clarification, feasibility, acceptance criteria, scope, dependencies, and readiness |
+| [Agentic development](agentic-development.md) | Coding agents and maintainers | Local agent workflow, delegation, implementation, verification, and review |
 | [Architecture](architecture.md) | Contributors and reviewers | System context, backend layers, frontend routes, schema, invariants, rollover sequence, health |
 | [API](api.md) | Frontend and integration contributors | Endpoint contracts, authentication, errors, pagination, timezone rules |
 | [Themes](themes.md) | Frontend and design contributors | Theme catalog, preference storage, theme behavior, fonts, previews, adding a theme |
