@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type TouchEvent,
+} from "react";
 import {
   Alert,
   Badge,
@@ -107,6 +114,13 @@ export function ChoreManager({ onSessionExpired }: Props) {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+
+  const rawIndex = chores.findIndex((c) => c.id === selectedId);
+  const activeIndex =
+    chores.length === 0 || selectedId === null || rawIndex === -1 ? 0 : rawIndex;
+  const activeChore = chores[activeIndex];
 
   const refresh = useCallback(async () => {
     try {
@@ -126,20 +140,68 @@ export function ChoreManager({ onSessionExpired }: Props) {
     void refresh();
   }, [refresh]);
 
-  async function run(operation: () => Promise<unknown>) {
+  useEffect(() => {
+    if (chores.length === 0) return;
+    if (selectedId === null || !chores.some((c) => c.id === selectedId)) {
+      setSelectedId(chores[0].id);
+    }
+  }, [chores, selectedId]);
+
+  async function run<T>(operation: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
     setError("");
     try {
-      await operation();
+      const result = await operation();
       await refresh();
+      return result;
     } catch (reason) {
       if (isUnauthorized(reason)) {
         onSessionExpired();
-        return;
+        return undefined;
       }
       setError(errorMessage(reason, "The chore update failed."));
+      return undefined;
     } finally {
       setBusy(false);
+    }
+  }
+
+  function handleTouchStart(event: TouchEvent<HTMLDivElement>) {
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      typeof target.closest === "function" &&
+      target.closest(
+        'input, textarea, select, button, a, [role=switch], [role=button], [contenteditable]',
+      )
+    ) {
+      touchStart.current = null;
+      return;
+    }
+    const touch = event.touches[0];
+    if (touch) {
+      touchStart.current = { x: touch.clientX, y: touch.clientY };
+    }
+  }
+
+  function handleTouchEnd(event: TouchEvent<HTMLDivElement>) {
+    const start = touchStart.current;
+    touchStart.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) <= 50) return;
+    if (Math.abs(dx) <= 1.5 * Math.abs(dy)) return;
+    // Instant switching with no animation, so prefers-reduced-motion is
+    // trivially satisfied.
+    if (dx < 0) {
+      if (activeIndex < chores.length - 1) {
+        setSelectedId(chores[activeIndex + 1].id);
+      }
+    } else if (activeIndex > 0) {
+      setSelectedId(chores[activeIndex - 1].id);
     }
   }
 
@@ -160,19 +222,22 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setError(MINIMUM_AGE_ERROR);
       return;
     }
-    await run(async () => {
-      await createChore({
+    const created = await run(() =>
+      createChore({
         name: cleaned,
         description: description.trim(),
         weight: parsedWeight,
         classification,
         minimumAge: parsedMinimumAge,
-      });
+      }),
+    );
+    if (created) {
+      setSelectedId(created.id);
       setName("");
       setDescription("");
       setWeight("1");
       setMinimumAge("");
-    });
+    }
   }
 
   async function saveChore(
@@ -419,27 +484,89 @@ export function ChoreManager({ onSessionExpired }: Props) {
                 Add the first chore using the form above.
               </Alert>
             ) : (
-              <div className="admin-chore-list">
-                {chores.map((chore) => (
-                  <ChoreCard
-                    key={chore.id}
-                    chore={chore}
-                    busy={busy}
-                    onSave={(changes) => void saveChore(chore, changes)}
-                    onToggle={() => void toggleChore(chore)}
-                    onAddItem={(label, isRequired) =>
-                      void addItem(chore, label, isRequired)
-                    }
-                    onUpdateItem={(item, changes) =>
-                      void updateItem(chore, item, changes)
-                    }
-                    onRemoveItem={(item) => void removeItem(chore, item)}
-                    onMoveItem={(index, offset) =>
-                      void moveItem(chore, index, offset)
-                    }
-                  />
-                ))}
-              </div>
+              <View gap={2}>
+                <View
+                  as="nav"
+                  direction="row"
+                  align="center"
+                  justify="space-between"
+                  gap={2}
+                  wrap
+                  className="admin-chore-carousel-nav"
+                  attributes={{ "aria-label": "Chore navigation" }}
+                >
+                  <Button
+                    variant="outline"
+                    disabled={activeIndex === 0}
+                    onClick={() => {
+                      if (activeIndex > 0) {
+                        setSelectedId(chores[activeIndex - 1].id);
+                      }
+                    }}
+                  >
+                    Previous
+                  </Button>
+                  <Text attributes={{ role: "status", "aria-live": "polite" }}>
+                    Chore {activeIndex + 1} of {chores.length}
+                  </Text>
+                  <Button
+                    variant="outline"
+                    disabled={activeIndex === chores.length - 1}
+                    onClick={() => {
+                      if (activeIndex < chores.length - 1) {
+                        setSelectedId(chores[activeIndex + 1].id);
+                      }
+                    }}
+                  >
+                    Next
+                  </Button>
+                </View>
+                <FormControl id="chore-selector">
+                  <FormControl.Label>Choose chore</FormControl.Label>
+                  <Select
+                    name="chore-selector"
+                    value={activeChore ? String(activeChore.id) : ""}
+                    onChange={({ value }) => {
+                      const id = Number(value);
+                      if (!Number.isNaN(id)) {
+                        setSelectedId(id);
+                      }
+                    }}
+                  >
+                    {chores.map((chore, index) => (
+                      <option key={chore.id} value={String(chore.id)}>
+                        {index + 1}. {chore.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FormControl>
+                <div
+                  className="admin-chore-list admin-chore-carousel"
+                  onTouchStart={handleTouchStart}
+                  onTouchEnd={handleTouchEnd}
+                >
+                  {chores.map((chore, index) => (
+                    <div key={chore.id} hidden={index !== activeIndex}>
+                      <ChoreCard
+                        chore={chore}
+                        busy={busy}
+                        onSave={(changes) => void saveChore(chore, changes)}
+                        onToggle={() => void toggleChore(chore)}
+                        onAddItem={(label, isRequired) =>
+                          void addItem(chore, label, isRequired)
+                        }
+                        onUpdateItem={(item, changes) =>
+                          void updateItem(chore, item, changes)
+                        }
+                        onRemoveItem={(item) => void removeItem(chore, item)}
+                        onMoveItem={(index, offset) =>
+                          void moveItem(chore, index, offset)
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              </View>
             )}
           </div>
         </div>

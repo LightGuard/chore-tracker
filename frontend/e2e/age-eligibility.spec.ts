@@ -39,11 +39,22 @@ test.describe.serial("minimum-age weekly generation", () => {
     await expect(familyPanel.getByText("Age 14", { exact: true })).toBeVisible();
     await expect(familyPanel.getByText("Age 6", { exact: true })).toBeVisible();
 
-    // Chore administration: the minimum-age badge is visible on Bathroom.
+    // Chore administration: the carousel shows one chore at a time. Bathroom
+    // is first and carries the minimum age; Kitchen is next without one.
     await page.goto("/admin#chore-catalog");
     const chorePanel = page.getByRole("region", { name: "Chore catalog" });
     await expect(chorePanel).toBeVisible();
+    await expect(chorePanel.getByText("Chore 1 of 2")).toBeVisible();
+    await expect(
+      chorePanel.getByRole("article", { name: "Chore Bathroom" }),
+    ).toBeVisible();
     await expect(chorePanel.getByText("Minimum age 12", { exact: true })).toBeVisible();
+
+    await chorePanel.getByRole("button", { name: "Next" }).click();
+    await expect(chorePanel.getByText("Chore 2 of 2")).toBeVisible();
+    await expect(
+      chorePanel.getByRole("article", { name: "Chore Kitchen" }),
+    ).toBeVisible();
     await expect(chorePanel.getByText("No minimum age", { exact: true })).toBeVisible();
 
     // Manual generation for the current week (frozen today 2026-11-09, a
