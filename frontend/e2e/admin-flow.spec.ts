@@ -206,6 +206,50 @@ test.describe.serial("administrator passkey and management flow", () => {
 
     const garage = page.getByRole("article", { name: "Chore Garage" });
     await expect(garage).toBeVisible();
+    // The catalog follows API order (alphabetical here), and creating a chore
+    // selects it instead of always jumping to the last position.
+    await expect(page.getByText("Chore 2 of 5")).toBeVisible();
+    await expect(
+      choreRegion.getByRole("button", { name: "Next" }),
+    ).toBeEnabled();
+
+    await choreRegion.getByRole("button", { name: "Previous" }).click();
+    await expect(page.getByText("Chore 1 of 5")).toBeVisible();
+    await expect(
+      choreRegion.getByRole("article", { name: "Chore Bathroom" }),
+    ).toBeVisible();
+    await expect(
+      choreRegion.getByRole("button", { name: "Previous" }),
+    ).toBeDisabled();
+
+    await choreRegion.getByRole("button", { name: "Next" }).click();
+    await expect(page.getByText("Chore 2 of 5")).toBeVisible();
+    await expect(garage).toBeVisible();
+
+    // Jump from the last chore to the first with the numbered selector, then
+    // return to the newly created chore.
+    await choreRegion
+      .getByLabel("Choose chore")
+      .selectOption({ label: "5. Yard" });
+    await expect(page.getByText("Chore 5 of 5")).toBeVisible();
+    await expect(
+      choreRegion.getByRole("article", { name: "Chore Yard" }),
+    ).toBeVisible();
+    await expect(
+      choreRegion.getByRole("button", { name: "Next" }),
+    ).toBeDisabled();
+    await choreRegion
+      .getByLabel("Choose chore")
+      .selectOption({ label: "1. Bathroom" });
+    await expect(page.getByText("Chore 1 of 5")).toBeVisible();
+    await expect(
+      choreRegion.getByRole("article", { name: "Chore Bathroom" }),
+    ).toBeVisible();
+    await choreRegion
+      .getByLabel("Choose chore")
+      .selectOption({ label: "2. Garage" });
+    await expect(page.getByText("Chore 2 of 5")).toBeVisible();
+    await expect(garage).toBeVisible();
 
     await garage
       .locator("label")

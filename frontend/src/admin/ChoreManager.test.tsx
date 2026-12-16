@@ -69,6 +69,41 @@ const UNCLASSIFIED_CHORES: ManagedChore[] = [
   },
 ];
 
+const CAROUSEL_CHORES: ManagedChore[] = [
+  {
+    id: 1,
+    name: "Kitchen",
+    description: "Clean the kitchen.",
+    weight: 2,
+    is_active: true,
+    classification: "primary",
+    minimum_age: null,
+    checklist_items: [],
+  },
+  {
+    id: 2,
+    name: "Laundry",
+    description: "Wash clothes.",
+    weight: 1,
+    is_active: false,
+    classification: "primary",
+    minimum_age: null,
+    checklist_items: [
+      { id: 21, label: "Load washer", position: 0, is_active: true, is_required: true },
+    ],
+  },
+  {
+    id: 3,
+    name: "Laundry",
+    description: "Fold clothes.",
+    weight: 1,
+    is_active: false,
+    classification: "primary",
+    minimum_age: null,
+    checklist_items: [],
+  },
+];
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -181,6 +216,7 @@ describe("chore manager", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create chore" }));
 
     const garage = await screen.findByRole("article", { name: "Chore Garage" });
+    expect(screen.getByText("Chore 2 of 2")).toBeInTheDocument();
 
     expect(
       fetchMock.mock.calls.some(
@@ -239,6 +275,8 @@ describe("chore manager", () => {
       await screen.findByRole("listitem", { name: "Sweep garage floor" }),
     ).toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByText("Chore 1 of 2")).toBeInTheDocument();
     const kitchen = screen.getByRole("article", { name: "Chore Kitchen" });
     expect(within(kitchen).getByLabelText("Weight (0–10)")).toHaveValue(2);
     fireEvent.change(within(kitchen).getByLabelText("Weight (0–10)"), {
@@ -271,10 +309,17 @@ describe("chore manager", () => {
       ).toBe(true),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Chore 2 of 2")).toBeInTheDocument();
+    const garageActive = screen.getByRole("article", {
+      name: "Chore Garage",
+    });
     fireEvent.click(
-      within(garage).getByRole("button", { name: "Deactivate chore" }),
+      within(garageActive).getByRole("button", { name: "Deactivate chore" }),
     );
-    await within(garage).findByRole("button", { name: "Activate chore" });
+    await within(garageActive).findByRole("button", {
+      name: "Activate chore",
+    });
     fireEvent.click(
       within(
         screen.getByRole("listitem", { name: "Sweep garage floor" }),
@@ -686,5 +731,243 @@ describe("chore manager", () => {
     expect(
       fetchMock.mock.calls.some(([, init]) => init?.method === "PATCH"),
     ).toBe(false);
+  });
+
+  it("shows one chore slide at a time with bounded Previous and Next", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/chores") && (init?.method ?? "GET") === "GET") {
+        return jsonResponse(CAROUSEL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("article", { name: "Chore Kitchen" });
+    expect(
+      screen.getByRole("navigation", { name: "Chore navigation" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Chore 1 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    expect(
+      screen.queryByRole("article", { name: "Chore Laundry" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Chore 2 of 3")).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Chore Laundry" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Chore 3 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+  });
+
+  it("jumps with the numbered selector and disambiguates duplicate names", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/chores") && (init?.method ?? "GET") === "GET") {
+        return jsonResponse(CAROUSEL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("article", { name: "Chore Kitchen" });
+    const selector = screen.getByLabelText("Choose chore");
+    expect(
+      screen.getByRole("option", { name: "1. Kitchen" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "2. Laundry" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: "3. Laundry" }),
+    ).toBeInTheDocument();
+
+    fireEvent.change(selector, { target: { value: "3" } });
+    expect(screen.getByText("Chore 3 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+
+    fireEvent.change(selector, { target: { value: "1" } });
+    expect(screen.getByText("Chore 1 of 3")).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Chore Kitchen" }),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps unsaved chore edits while switching slides", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/chores") && (init?.method ?? "GET") === "GET") {
+        return jsonResponse(CAROUSEL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    const kitchen = await screen.findByRole("article", {
+      name: "Chore Kitchen",
+    });
+    fireEvent.change(within(kitchen).getByLabelText("Weight (0–10)"), {
+      target: { value: "7" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Chore 2 of 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(screen.getByText("Chore 1 of 3")).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("article", { name: "Chore Kitchen" }),
+      ).getByLabelText("Weight (0–10)"),
+    ).toHaveValue(7);
+  });
+
+  it("keeps the active slide after a save and a toggle", async () => {
+    const chores: ManagedChore[] = JSON.parse(JSON.stringify(CAROUSEL_CHORES));
+    installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(chores);
+      }
+      const choreIdMatch = url.match(/\/chores\/(\d+)$/);
+      if (choreIdMatch && method === "PATCH") {
+        const chore = chores.find(
+          (entry) => entry.id === Number(choreIdMatch[1]),
+        );
+        if (!chore) return jsonResponse({ detail: "Not found" }, 404);
+        Object.assign(chore, JSON.parse(String(init?.body)));
+        return jsonResponse(chore);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("article", { name: "Chore Kitchen" });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    expect(screen.getByText("Chore 2 of 3")).toBeInTheDocument();
+
+    const laundry = screen.getByRole("article", { name: "Chore Laundry" });
+    fireEvent.change(within(laundry).getByLabelText("Weight (0–10)"), {
+      target: { value: "4" },
+    });
+    fireEvent.click(
+      within(laundry).getByRole("button", { name: "Save chore details" }),
+    );
+    await waitFor(() =>
+      expect(within(laundry).getByLabelText("Weight (0–10)")).toHaveValue(4),
+    );
+    expect(screen.getByText("Chore 2 of 3")).toBeInTheDocument();
+
+    fireEvent.click(
+      within(laundry).getByRole("button", { name: "Activate chore" }),
+    );
+    await waitFor(() =>
+      expect(
+        within(laundry).getByRole("button", { name: "Deactivate chore" }),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByText("Chore 2 of 3")).toBeInTheDocument();
+  });
+
+  it("shows a single chore with both navigation buttons disabled", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/chores") && (init?.method ?? "GET") === "GET") {
+        return jsonResponse(INITIAL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("article", { name: "Chore Kitchen" });
+    expect(screen.getByText("Chore 1 of 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.getByLabelText("Choose chore")).toHaveValue("1");
+  });
+
+  it("shows the empty state without carousel navigation", async () => {
+    installFetch(() => jsonResponse([]));
+
+    renderManager();
+    expect(await screen.findByText("No chores yet")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Choose chore")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Next" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows loading without carousel navigation until chores arrive", async () => {
+    let resolveChores: ((response: Response) => void) | undefined;
+    const pending = new Promise<Response>((resolve) => {
+      resolveChores = resolve;
+    });
+    installFetch(() => pending);
+
+    renderManager();
+    expect(await screen.findByText("Loading chores…")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Next" }),
+    ).not.toBeInTheDocument();
+
+    resolveChores?.(jsonResponse(INITIAL_CHORES));
+    await screen.findByRole("article", { name: "Chore Kitchen" });
+    expect(screen.getByText("Chore 1 of 1")).toBeInTheDocument();
+  });
+
+  it("shows errors without carousel navigation", async () => {
+    installFetch(() =>
+      jsonResponse({ detail: "Chore service unavailable" }, 500),
+    );
+
+    renderManager();
+    await screen.findByText("Chore service unavailable");
+    expect(
+      screen.queryByRole("button", { name: "Previous" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Choose chore")).not.toBeInTheDocument();
+  });
+
+  it("moves with touch swipe and ignores swipes starting on form controls", async () => {
+    installFetch((url, init) => {
+      if (url.endsWith("/chores") && (init?.method ?? "GET") === "GET") {
+        return jsonResponse(CAROUSEL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("article", { name: "Chore Kitchen" });
+    const carousel = document.querySelector(".admin-chore-carousel");
+    expect(carousel).not.toBeNull();
+    if (!carousel) return;
+
+    fireEvent.touchStart(carousel, {
+      touches: [{ clientX: 300, clientY: 100 }],
+    });
+    fireEvent.touchEnd(carousel, {
+      changedTouches: [{ clientX: 200, clientY: 100 }],
+    });
+    expect(screen.getByText("Chore 2 of 3")).toBeInTheDocument();
+
+    fireEvent.touchStart(carousel, {
+      touches: [{ clientX: 200, clientY: 100 }],
+    });
+    fireEvent.touchEnd(carousel, {
+      changedTouches: [{ clientX: 300, clientY: 100 }],
+    });
+    expect(screen.getByText("Chore 1 of 3")).toBeInTheDocument();
+
+    const weightInput = within(
+      screen.getByRole("article", { name: "Chore Kitchen" }),
+    ).getByLabelText("Weight (0–10)");
+    fireEvent.touchStart(weightInput, {
+      touches: [{ clientX: 300, clientY: 100 }],
+    });
+    fireEvent.touchEnd(weightInput, {
+      changedTouches: [{ clientX: 100, clientY: 100 }],
+    });
+    expect(screen.getByText("Chore 1 of 3")).toBeInTheDocument();
   });
 });

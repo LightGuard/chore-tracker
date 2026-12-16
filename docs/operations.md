@@ -136,7 +136,12 @@ generated as a partial plan and the remaining children get no chore.
 
 1. In **Chores**, create a chore with a name, optional description,
    **New chore weight (0–10)**, and **New chore classification**. New chores
-   start inactive.
+   start inactive. The Weekly catalog shows one chore at a time: use
+   **Previous** and **Next**, swipe, or the **Choose chore** selector to move
+   between chores. Selector entries are numbered (for example `1. Garage`)
+   so duplicate names stay distinguishable. Creating a chore jumps to it,
+   and unsaved edits are kept while switching slides until saved or
+   reloaded.
 2. Add at least one checklist item. Items are required by default; leave
    **Required** on for steps that must be done, or switch it off for optional
    guidance.

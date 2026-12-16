@@ -181,6 +181,14 @@
   gap: 10px;
 }
 
+.admin-chore-carousel-nav {
+  align-items: center;
+}
+
+.admin-chore-carousel > [hidden] {
+  display: none;
+}
+
 .admin-context-panel {
   min-width: 0;
   padding: 16px;
