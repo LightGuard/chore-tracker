@@ -19,10 +19,15 @@ FRONTEND_ORIGIN = "http://localhost:5174"
 REPORT_TIMEZONE = "America/Denver"
 E2E_TODAY = date(2026, 11, 9)
 test_today = E2E_TODAY
+test_hour = 12
 
 
 class TodayBody(BaseModel):
     date: date
+
+
+class HourBody(BaseModel):
+    hour: int
 
 
 class WeekBody(BaseModel):
@@ -350,8 +355,17 @@ def seed_database() -> None:
 
 def set_test_today(value: date) -> None:
     """Move the child-facing date without changing the process clock."""
-    global test_today
+    global test_today, test_hour
     test_today = value
+    test_hour = 12
+
+
+def set_test_hour(value: int) -> None:
+    """Move the child-facing local hour for the 20:00 takeover rule."""
+    global test_hour
+    if not 0 <= value <= 23:
+        raise ValueError("hour must be between 0 and 23")
+    test_hour = value
 
 
 def seed_lifecycle_catalog() -> dict[str, dict[str, int]]:
@@ -1064,6 +1078,206 @@ def seed_stress_fixture() -> None:
     )
 
 
+def seed_token_fixture() -> dict[str, object]:
+    """Seed deterministic token chores, assignments, rewards, and old history."""
+    reset_database()
+    week_start = E2E_TODAY - timedelta(days=E2E_TODAY.weekday())
+    week_end = week_start + timedelta(days=6)
+    prior_start = week_start - timedelta(days=7)
+    prior_end = week_end - timedelta(days=7)
+    connection = sqlite3.connect(DATABASE_PATH)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        members = {}
+        for display_name in ("Alex", "Sam", "Riley"):
+            members[display_name] = connection.execute(
+                "INSERT INTO family_members (display_name, is_active) VALUES (?, 1)",
+                (display_name,),
+            ).lastrowid
+
+        chores = {}
+        for name, description, weight, token_value, labels in (
+            (
+                "Bathroom",
+                "Clean the bathroom.",
+                1,
+                3,
+                ("Clean sink",),
+            ),
+            (
+                "Kitchen",
+                "Wipe and sweep after dinner.",
+                2,
+                2,
+                ("Wipe counters", "Sweep floor"),
+            ),
+            (
+                "Yard",
+                "Maintain the yard.",
+                1,
+                4,
+                ("Mow lawn",),
+            ),
+            (
+                "Laundry",
+                "Wash and fold clothes.",
+                1,
+                5,
+                ("Fold clothes",),
+            ),
+        ):
+            chore_id = connection.execute(
+                """INSERT INTO chores
+                   (name, description, weight, token_value, is_active, classification)
+                   VALUES (?, ?, ?, ?, 1, 'primary')""",
+                (name, description, weight, token_value),
+            ).lastrowid
+            item_ids = []
+            for position, label in enumerate(labels):
+                item_ids.append(
+                    connection.execute(
+                        """INSERT INTO chore_checklist_items
+                           (chore_id, label, position, is_active, is_required)
+                           VALUES (?, ?, ?, 1, ?)""",
+                        (
+                            chore_id,
+                            label,
+                            position,
+                            0 if label == "Sweep floor" else 1,
+                        ),
+                    ).lastrowid
+                )
+            chores[name] = chore_id
+
+        assignments: dict[str, dict[str, object]] = {}
+
+        def assign(member_name, chore_name, token_snapshot, start, end):
+            assignment_id = connection.execute(
+                """INSERT INTO weekly_assignments
+                   (family_member_id, chore_id, week_start, week_end,
+                    chore_name_snapshot, chore_description_snapshot,
+                    chore_weight_snapshot, chore_token_value_snapshot)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    members[member_name],
+                    chores[chore_name],
+                    start.isoformat(),
+                    end.isoformat(),
+                    chore_name,
+                    f"{chore_name} description",
+                    2 if chore_name == "Kitchen" else 1,
+                    token_snapshot,
+                ),
+            ).lastrowid
+            labels = {
+                "Kitchen": ("Wipe counters", "Sweep floor"),
+                "Bathroom": ("Clean sink",),
+                "Yard": ("Mow lawn",),
+            }[chore_name]
+            snapshot_ids = []
+            for position, label in enumerate(labels):
+                snapshot_ids.append(
+                    connection.execute(
+                        """INSERT INTO assignment_checklist_items
+                           (weekly_assignment_id, label_snapshot, position,
+                            is_required)
+                           VALUES (?, ?, ?, ?)""",
+                        (
+                            assignment_id,
+                            label,
+                            position,
+                            0 if label == "Sweep floor" else 1,
+                        ),
+                    ).lastrowid
+                )
+            return assignment_id, snapshot_ids
+
+        for member_name, chore_name, token_snapshot in (
+            ("Alex", "Kitchen", 2),
+            ("Sam", "Bathroom", 3),
+            ("Riley", "Yard", 4),
+        ):
+            assignment_id, snapshot_ids = assign(
+                member_name,
+                chore_name,
+                token_snapshot,
+                week_start,
+                week_end,
+            )
+            assignments[member_name] = {
+                "assignment_id": assignment_id,
+                "items": snapshot_ids,
+            }
+
+        old_assignment_id, old_items = assign(
+            "Sam", "Kitchen", None, prior_start, prior_end
+        )
+        assignments["Sam"]["old_assignment_id"] = old_assignment_id
+        assignments["Sam"]["old_items"] = old_items
+
+        rewards = {}
+        for name, description, token_cost, is_active, sort_order in (
+            (
+                "Movie night",
+                "Pick a film and popcorn.",
+                5,
+                1,
+                0,
+            ),
+            ("Ice cream", "A cold treat.", 3, 1, 1),
+            ("Retired reward", "No longer offered.", 1, 0, 2),
+            (
+                "A very long family adventure reward with extra words "
+                "for narrow screens",
+                "A detailed description that stays readable when the page "
+                "reflows on a narrow screen without horizontal scrolling.",
+                2,
+                1,
+                3,
+            ),
+        ):
+            rewards[name] = connection.execute(
+                """INSERT INTO rewards
+                   (name, description, token_cost, is_active, sort_order)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (name, description, token_cost, is_active, sort_order),
+            ).lastrowid
+
+        connection.commit()
+    finally:
+        connection.close()
+
+    from chore_tracker.adapters.sqlite.weekly_reports import (
+        SQLiteWeeklyReportPersistence,
+    )
+    from chore_tracker.application.services.weekly_reports import (
+        WeeklyReportService,
+    )
+
+    report_service = WeeklyReportService(
+        SQLiteWeeklyReportPersistence(DATABASE_PATH), REPORT_TIMEZONE
+    )
+    report_service.generate(
+        prior_start,
+        generated_at=datetime(
+            2026, 11, 9, 3, 0, tzinfo=ZoneInfo(REPORT_TIMEZONE)
+        ).astimezone(UTC),
+    )
+    set_test_today(E2E_TODAY)
+    return {
+        "status": "ok",
+        "today": E2E_TODAY.isoformat(),
+        "week_start": week_start.isoformat(),
+        "week_end": week_end.isoformat(),
+        "prior_week_start": prior_start.isoformat(),
+        "members": members,
+        "chores": chores,
+        "assignments": assignments,
+        "rewards": rewards,
+    }
+
+
 def install_test_hooks():
     """Attach isolated fixture controls to the real application for e2e tests."""
     from chore_tracker.main import app
@@ -1125,10 +1339,22 @@ def install_test_hooks():
     def reset_rollover_fixture() -> dict[str, dict[str, int]]:
         return reset_rollover_scenario()
 
+    @router.post("/scenario/tokens", include_in_schema=False)
+    def reset_token_fixture() -> dict[str, object]:
+        return seed_token_fixture()
+
     @router.post("/today", include_in_schema=False)
     def set_fixture_today(body: TodayBody) -> dict[str, str]:
         set_test_today(body.date)
         return {"today": body.date.isoformat()}
+
+    @router.post("/hour", include_in_schema=False)
+    def set_fixture_hour(body: HourBody) -> dict[str, int]:
+        try:
+            set_test_hour(body.hour)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        return {"hour": body.hour}
 
     @router.post("/rotate", include_in_schema=False)
     def rotate_fixture(body: WeekBody) -> dict[str, object]:
@@ -1165,7 +1391,13 @@ def install_test_hooks():
             "weekly_reports",
             "weekly_report_entries",
             "weekly_report_days",
+            "weekly_report_rewards",
             "weekly_rollover_state",
+            "token_transactions",
+            "rewards",
+            "reward_redemptions",
+            "reward_redemption_events",
+            "daily_chore_claims",
         )
         connection = sqlite3.connect(DATABASE_PATH)
         try:
@@ -1202,12 +1434,16 @@ def install_test_hooks():
     )
     app.state.child_views_today = lambda: test_today
     # Claim availability reads a local clock (date plus the 20:00 takeover
-    # rule). Keep the frozen fixture date at a pre-20:00 hour so existing
-    # browser tests see only unassigned chores. A future spec that needs the
-    # takeover rule can add a fixture control to move this hour.
+    # rule). Tests can move the local hour without changing the date.
     app.state.child_views_now = lambda: datetime.combine(
-        test_today, time(12, 0), tzinfo=ZoneInfo(REPORT_TIMEZONE)
+        test_today, time(test_hour, 0), tzinfo=ZoneInfo(REPORT_TIMEZONE)
     )
+    app.state.token_economy_now = lambda: datetime.combine(
+        test_today, time(test_hour, 0), tzinfo=ZoneInfo(REPORT_TIMEZONE)
+    )
+    app.state.token_economy_now_utc = lambda: datetime.combine(
+        test_today, time(test_hour, 0), tzinfo=ZoneInfo(REPORT_TIMEZONE)
+    ).astimezone(UTC)
     return app
 
 

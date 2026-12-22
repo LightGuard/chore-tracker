@@ -144,6 +144,132 @@ with connect(database_path) as connection:
         """,
         (rewarded_entry_id, administrator_id),
     )
+    movie_reward_id = connection.execute(
+        """INSERT INTO rewards (name, description, token_cost, is_active, sort_order)
+           VALUES ('Movie night', 'Pick a film.', 5, 1, 0)"""
+    ).lastrowid
+    ice_cream_reward_id = connection.execute(
+        """INSERT INTO rewards (name, description, token_cost, is_active, sort_order)
+           VALUES ('Ice cream', 'A cold treat.', 3, 1, 1)"""
+    ).lastrowid
+    award_assignment_id = connection.execute(
+        """SELECT id FROM weekly_assignments
+           WHERE family_member_id = ? ORDER BY id LIMIT 1""",
+        (member_ids["Alex"],),
+    ).fetchone()["id"]
+    connection.execute(
+        """INSERT INTO token_transactions (
+               family_member_id, amount, transaction_type, source_type,
+               source_id, idempotency_key, description, created_at,
+               activity_date, actor_administrator_id
+           )
+           VALUES (?, 5, 'chore_award', 'weekly_assignment', ?, ?, ?,
+                   '2026-11-16T18:00:00Z', '2026-11-16', NULL)""",
+        (
+            member_ids["Alex"],
+            str(award_assignment_id),
+            f"chore_award:weekly_assignment:{award_assignment_id}:2026-11-16",
+            "Kitchen completed on 2026-11-16",
+        ),
+    )
+    refunded_redemption_id = connection.execute(
+        """INSERT INTO reward_redemptions (
+               family_member_id, reward_id, reward_name_snapshot,
+               reward_description_snapshot, token_cost_snapshot, status,
+               requested_at, updated_at, approved_at, fulfilled_at,
+               refunded_at, decision_administrator_id
+           )
+           VALUES (?, ?, 'Movie night', 'Pick a film.', 5, 'refunded',
+                   '2026-11-23T12:00:00Z', '2026-11-23T15:00:00Z',
+                   '2026-11-23T13:00:00Z', '2026-11-23T14:00:00Z',
+                   '2026-11-23T15:00:00Z', ?)""",
+        (member_ids["Alex"], movie_reward_id, administrator_id),
+    ).lastrowid
+    connection.execute(
+        """INSERT INTO token_transactions (
+               family_member_id, amount, transaction_type, source_type,
+               source_id, idempotency_key, description, created_at,
+               activity_date, actor_administrator_id
+           )
+           VALUES (?, -5, 'reward_redemption', 'reward_redemption', ?, ?, ?,
+                   '2026-11-23T13:00:00Z', '2026-11-23', ?)""",
+        (
+            member_ids["Alex"],
+            str(refunded_redemption_id),
+            f"reward_redemption:{refunded_redemption_id}:charge",
+            "Reward redeemed: Movie night",
+            administrator_id,
+        ),
+    )
+    connection.execute(
+        """INSERT INTO token_transactions (
+               family_member_id, amount, transaction_type, source_type,
+               source_id, idempotency_key, description, created_at,
+               activity_date, actor_administrator_id
+           )
+           VALUES (?, 5, 'redemption_refund', 'reward_redemption', ?, ?, ?,
+                   '2026-11-23T15:00:00Z', '2026-11-23', ?)""",
+        (
+            member_ids["Alex"],
+            str(refunded_redemption_id),
+            f"reward_redemption:{refunded_redemption_id}:refund",
+            "Reward refund: Movie night",
+            administrator_id,
+        ),
+    )
+    for index, (from_status, to_status, created_at) in enumerate(
+        (
+            (None, "pending", "2026-11-23T12:00:00Z"),
+            ("pending", "approved", "2026-11-23T13:00:00Z"),
+            ("approved", "fulfilled", "2026-11-23T14:00:00Z"),
+            ("fulfilled", "refunded", "2026-11-23T15:00:00Z"),
+        ),
+        start=1,
+    ):
+        connection.execute(
+            """INSERT INTO reward_redemption_events (
+                   reward_redemption_id, from_status, to_status,
+                   administrator_id, reason, created_at
+               )
+               VALUES (?, ?, ?, ?, NULL, ?)""",
+            (
+                refunded_redemption_id,
+                from_status,
+                to_status,
+                None if index == 1 else administrator_id,
+                created_at,
+            ),
+        )
+    connection.execute(
+        """INSERT INTO token_transactions (
+               family_member_id, amount, transaction_type, source_type,
+               source_id, idempotency_key, description, created_at,
+               activity_date, actor_administrator_id
+           )
+           VALUES (?, 4, 'admin_adjustment', NULL, NULL,
+                   'admin_adjustment:backup-seed', 'Seed adjustment',
+                   '2026-11-23T16:00:00Z', '2026-11-23', ?)""",
+        (member_ids["Sam"], administrator_id),
+    )
+    pending_redemption_id = connection.execute(
+        """INSERT INTO reward_redemptions (
+               family_member_id, reward_id, reward_name_snapshot,
+               reward_description_snapshot, token_cost_snapshot, status,
+               requested_at, updated_at
+           )
+           VALUES (?, ?, 'Ice cream', 'A cold treat.', 3, 'pending',
+                   '2026-11-23T17:00:00Z', '2026-11-23T17:00:00Z')""",
+        (member_ids["Sam"], ice_cream_reward_id),
+    ).lastrowid
+    connection.execute(
+        """INSERT INTO reward_redemption_events (
+               reward_redemption_id, from_status, to_status,
+               administrator_id, reason, created_at
+           )
+           VALUES (?, NULL, 'pending', NULL, NULL,
+                   '2026-11-23T17:00:00Z')""",
+        (pending_redemption_id,),
+    )
 PY
 
 echo "Backing up the database with SQLite's online backup API"
@@ -200,6 +326,10 @@ tables = (
     "assignment_rotation_state",
     "weekly_assignment_generations",
     "weekly_rollover_state",
+    "token_transactions",
+    "rewards",
+    "reward_redemptions",
+    "reward_redemption_events",
 )
 
 
@@ -232,6 +362,10 @@ with sqlite3.connect(restored_path) as connection:
     report_entries = count("weekly_report_entries")
     report_days = count("weekly_report_days")
     report_rewards = count("weekly_report_rewards")
+    token_transactions = count("token_transactions")
+    rewards = count("rewards")
+    redemptions = count("reward_redemptions")
+    redemption_events = count("reward_redemption_events")
 
 report = WeeklyReportService(
     SQLiteWeeklyReportPersistence(restored_path), "America/Denver"
@@ -256,6 +390,10 @@ assert reports == 1, reports
 assert report_entries == 2, report_entries
 assert report_days == 14, report_days
 assert report_rewards == 1, report_rewards
+assert token_transactions == 4, token_transactions
+assert rewards == 2, rewards
+assert redemptions == 2, redemptions
+assert redemption_events == 5, redemption_events
 
 print("Backup and restore verification passed")
 print(f"  assignment rows: {assignments} (two weeks x two children)")
@@ -264,5 +402,7 @@ print(f"  weekly reports: {reports} ({report_entries} entries, {report_days} day
 print(f"  report reward rows: {report_rewards}")
 print(f"  report totals: {report.summary.completed_days}/{report.summary.total_days} completed days")
 print(f"  rollover checkpoint: {checkpoint}")
+print(f"  token transactions: {token_transactions}, rewards: {rewards}")
+print(f"  reward redemptions: {redemptions} ({redemption_events} audit events)")
 print(f"  data fingerprint: {restored_digest[:16]}...")
 PY

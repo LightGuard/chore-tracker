@@ -277,6 +277,27 @@ administrator API, authorization, persistence, or workflow is changed. The
 approved matrix and 18 reference screenshots are in
 [design/admin](../design/admin/README.md).
 
+### Token and reward presentation
+
+The child family flow has a local **Chores / Rewards** switch once a profile is
+selected. The Rewards view uses `FamilyTokenPanel`, `RewardList`, and
+`TokenHistory` to present the selected child's derived token balance, tokens
+earned this local week, active rewards with affordability text, the child's
+request history with text and non-color status cues, and the immutable ledger
+history. Viewing or selecting a reward never writes or optimistically deducts;
+after a successful request the view shows “Waiting for an administrator,” and
+the balance remains server-derived.
+
+Tokens are family points for rewards, never money or account value. They do not
+enter Quest XP/level mapping, `household.weekly_standings`, or `xp_rankings`,
+and they do not change Sticker Club sticker counts or weekly report reward
+flags. Themes provide presentation only through scoped CSS under the existing
+`theme-homestead`, `theme-quest`, and `theme-sticker-club-v2` token blocks (for
+example accent borders or card treatment on the balance card and reward rows);
+no theme changes token, redemption, or ledger behavior. Administrator token
+screens live under `/admin/tokens` and follow the signed-in administrator theme
+context.
+
 ## Fonts
 
 All themes use bundled WOFF2 assets, not a font CDN:

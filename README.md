@@ -34,6 +34,13 @@ homelab Kubernetes cluster.
   administrator invitation, family-member management, and chore/checklist
   management with a reward-neutral chore weight and a Primary, Secondary, or
   Tertiary classification.
+- A persistent family token economy: per-chore integer token values, immutable
+  per-child token ledger entries and automatic exactly-once chore awards, a
+  mutable reward catalog, child reward requests, administrator redemption
+  transitions with compensating refunds, and reasoned administrator
+  adjustments. Tokens are family points for rewards, separate from chore
+  weight, Quest XP, levels, and weekly report reward flags; they are never
+  money or account value.
 - Homestead, Quest, and Sticker Club v2 themes for family screens, plus themed
   signed-in administrator layouts.
 - Docker Compose and Helm deployment assets, liveness/readiness health
@@ -48,11 +55,11 @@ homelab Kubernetes cluster.
 - Sending weekly report email. Email/SMTP configuration is optional and
   validated, but report email delivery and retry handling are not implemented
   in the MVP; production does not require email settings.
-- Persistent game systems such as currencies, reward economies, or
-  inventories. Quest derives XP and levels from completion facts and the
-  snapshot chore weight at read time; no XP, level, or reward state is stored.
-  The weekly-report reward flag is an administrative audit record, not a reward
-  system.
+- Persistent game systems such as real-money currencies, external purchases,
+  or inventories. The family token economy is a household-local integer ledger
+  for rewards only; it has no cash value, never converts to Quest XP or
+  levels, and does not change Sticker counts. The weekly-report reward flag is
+  an administrative audit record, separate from token awards and redemptions.
 
 ### Known limitations
 
@@ -88,7 +95,8 @@ FastAPI (single Uvicorn process)
   |-- SQLite adapters
   v
 SQLite file: family/chore catalog, weekly assignments and snapshots,
-             daily completions, weekly reports, administrator passkeys
+             daily completions, weekly reports, token ledger/rewards/requests,
+             administrator passkeys
 ```
 
 - The backend is layered into `api`, `application`, and `adapters`. Architecture
@@ -97,9 +105,12 @@ SQLite file: family/chore catalog, weekly assignments and snapshots,
 - The API process owns the durable Monday rollover. A SQLite checkpoint makes
   missed weeks recoverable across restarts.
 - Weekly assignments and reports store snapshots, so later catalog edits do not
-  rewrite history.
+  rewrite history. Token balances are derived from immutable ledger rows, and
+  ledger entries can only be corrected by appending a new reasoned adjustment
+  or an administrator refund—never by editing history.
 - Themes only change presentation. Theme preferences are persisted, but no
-  assignment, completion, report, or authentication behavior depends on them.
+  assignment, completion, report, authentication, token, or redemption
+  behavior depends on them.
 
 See [Architecture](docs/architecture.md) for the data model, invariants, and
 rollover sequence.
