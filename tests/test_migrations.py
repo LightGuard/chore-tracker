@@ -52,6 +52,10 @@ def test_fresh_database_is_created_entirely_by_migrations(tmp_path) -> None:
             "weekly_rollover_state",
             "daily_chore_claims",
             "daily_chore_claim_completions",
+            "token_transactions",
+            "rewards",
+            "reward_redemptions",
+            "reward_redemption_events",
             "report_deliveries",
             "administrator_passkey_credentials",
             "authentication_challenges",
@@ -62,7 +66,7 @@ def test_fresh_database_is_created_entirely_by_migrations(tmp_path) -> None:
         revision = connection.execute(
             "SELECT version_num FROM alembic_version"
         ).fetchone()["version_num"]
-        assert revision == "0015_age_eligibility"
+        assert revision == "0016_token_economy"
 
 
 def test_upgrade_from_prior_revision_preserves_existing_rows(tmp_path) -> None:
@@ -1244,7 +1248,7 @@ def test_chore_classifications_are_added_without_classifying_existing_chores(
             "chore_name_snapshot": "Kitchen",
             "chore_description_snapshot": "Clean",
         }
-        assert revision == "0015_age_eligibility"
+        assert revision == "0016_token_economy"
 
         connection.execute("UPDATE chores SET classification = 'primary' WHERE id = 1")
         try:
@@ -1314,7 +1318,7 @@ def test_age_eligibility_columns_default_to_unset_and_downgrade(
         assert member["date_of_birth"] is None
         assert chore["name"] == "Kitchen"
         assert chore["minimum_age"] is None
-        assert revision == "0015_age_eligibility"
+        assert revision == "0016_token_economy"
 
         connection.execute("UPDATE chores SET minimum_age = 12 WHERE id = 1")
         connection.execute(
@@ -1349,3 +1353,636 @@ def test_age_eligibility_columns_default_to_unset_and_downgrade(
             "SELECT version_num FROM alembic_version"
         ).fetchone()["version_num"]
         assert revision == "0014_chore_classifications"
+
+
+def _seed_token_foundation_rows(connection) -> None:
+    """Seed one member, chore, assignment, claim, completion, and report."""
+    connection.execute(
+        "INSERT INTO administrators (email) VALUES ('admin@example.test')"
+    )
+    connection.execute("INSERT INTO family_members (display_name) VALUES ('Alex')")
+    chore_id = connection.execute(
+        """INSERT INTO chores (name, description, classification)
+           VALUES ('Kitchen', 'Clean', 'primary')"""
+    ).lastrowid
+    item_id = connection.execute(
+        """INSERT INTO chore_checklist_items (chore_id, label, position)
+           VALUES (?, 'Wipe counters', 0)""",
+        (chore_id,),
+    ).lastrowid
+    assignment_id = connection.execute(
+        """INSERT INTO weekly_assignments (
+               family_member_id, chore_id, week_start, week_end,
+               chore_name_snapshot, chore_description_snapshot
+           )
+           VALUES (1, ?, '2026-11-16', '2026-11-22', 'Kitchen', 'Clean')""",
+        (chore_id,),
+    ).lastrowid
+    snapshot_id = connection.execute(
+        """INSERT INTO assignment_checklist_items (
+               weekly_assignment_id, source_checklist_item_id,
+               label_snapshot, position
+           )
+           VALUES (?, ?, 'Wipe counters', 0)""",
+        (assignment_id, item_id),
+    ).lastrowid
+    connection.execute(
+        """INSERT INTO daily_checklist_completions (
+               assignment_checklist_item_id, completion_date,
+               is_completed, completed_at
+           )
+           VALUES (?, '2026-11-16', 1, '2026-11-16T18:00:00Z')""",
+        (snapshot_id,),
+    )
+    connection.execute(
+        """INSERT INTO daily_chore_claims (
+               family_member_id, chore_id, claim_date, week_start, week_end,
+               chore_name_snapshot, chore_description_snapshot,
+               chore_weight_snapshot, claimed_at
+           )
+           VALUES (1, ?, '2026-11-18', '2026-11-16', '2026-11-22',
+                   'Kitchen', 'Clean', 1, '2026-11-18T10:00:00Z')""",
+        (chore_id,),
+    )
+    connection.execute(
+        """INSERT INTO weekly_reports (
+               week_start, week_end, family_member_count, total_days,
+               completed_days, incomplete_days, generated_at, finalized_at
+           )
+           VALUES (
+               '2026-11-16', '2026-11-22', 1, 7, 1, 6,
+               '2026-11-23T10:00:00Z', '2026-11-23T10:00:00Z'
+           )"""
+    )
+    connection.execute(
+        """INSERT INTO weekly_report_entries (
+               report_id, weekly_assignment_id, position, family_member_id,
+               family_member_name_snapshot, chore_name_snapshot,
+               chore_description_snapshot, completed_days, incomplete_days
+           )
+           VALUES (1, ?, 0, 1, 'Alex', 'Kitchen', 'Clean', 1, 6)""",
+        (assignment_id,),
+    )
+    connection.execute(
+        """INSERT INTO weekly_report_days (
+               report_entry_id, report_date, day_index, status
+           )
+           VALUES (1, '2026-11-16', 0, 'complete')"""
+    )
+
+
+def test_token_economy_upgrade_preserves_history_and_keeps_snapshots_null(
+    tmp_path,
+) -> None:
+    database_path = tmp_path / "token-upgrade.db"
+    config = migration_config(database_path)
+    command.upgrade(config, "0014_chore_classifications")
+
+    with read_connection(database_path) as connection:
+        _seed_token_foundation_rows(connection)
+
+    command.upgrade(config, "head")
+
+    with read_connection(database_path) as connection:
+        chore = connection.execute(
+            "SELECT name, weight, token_value FROM chores WHERE id = 1"
+        ).fetchone()
+        assignment = connection.execute(
+            """SELECT chore_name_snapshot, chore_description_snapshot,
+                      chore_weight_snapshot, chore_token_value_snapshot
+               FROM weekly_assignments WHERE id = 1"""
+        ).fetchone()
+        claim = connection.execute(
+            """SELECT chore_name_snapshot, chore_weight_snapshot,
+                      chore_token_value_snapshot
+               FROM daily_chore_claims WHERE id = 1"""
+        ).fetchone()
+        completion = connection.execute(
+            """SELECT completion_date, is_completed
+               FROM daily_checklist_completions
+               WHERE assignment_checklist_item_id = 1"""
+        ).fetchone()
+        report = connection.execute(
+            "SELECT week_start, total_days FROM weekly_reports WHERE id = 1"
+        ).fetchone()
+        assert dict(chore) == {"name": "Kitchen", "weight": 1, "token_value": 0}
+        assert dict(assignment) == {
+            "chore_name_snapshot": "Kitchen",
+            "chore_description_snapshot": "Clean",
+            "chore_weight_snapshot": 1,
+            "chore_token_value_snapshot": None,
+        }
+        assert dict(claim) == {
+            "chore_name_snapshot": "Kitchen",
+            "chore_weight_snapshot": 1,
+            "chore_token_value_snapshot": None,
+        }
+        assert dict(completion) == {
+            "completion_date": "2026-11-16",
+            "is_completed": 1,
+        }
+        assert dict(report) == {"week_start": "2026-11-16", "total_days": 7}
+        assert (
+            connection.execute("SELECT COUNT(*) FROM token_transactions").fetchone()[0]
+            == 0
+        )
+
+        assignment_columns = {
+            row["name"]: row
+            for row in connection.execute("PRAGMA table_info(weekly_assignments)")
+        }
+        claim_columns = {
+            row["name"]: row
+            for row in connection.execute("PRAGMA table_info(daily_chore_claims)")
+        }
+        chore_columns = {
+            row["name"]: row for row in connection.execute("PRAGMA table_info(chores)")
+        }
+        assert assignment_columns["chore_token_value_snapshot"]["dflt_value"] is None
+        assert assignment_columns["chore_token_value_snapshot"]["notnull"] == 0
+        assert claim_columns["chore_token_value_snapshot"]["dflt_value"] is None
+        assert claim_columns["chore_token_value_snapshot"]["notnull"] == 0
+        assert chore_columns["token_value"]["dflt_value"] == "0"
+        assert chore_columns["token_value"]["notnull"] == 1
+
+
+def test_token_snapshot_columns_accept_valid_values_and_reject_invalid_ones(
+    tmp_path,
+) -> None:
+    database_path = tmp_path / "token-snapshots.db"
+    config = migration_config(database_path)
+    command.upgrade(config, "head")
+
+    with read_connection(database_path) as connection:
+        connection.execute("INSERT INTO family_members (display_name) VALUES ('Alex')")
+        chore_id = connection.execute("INSERT INTO chores (name) VALUES ('Kitchen')")
+        chore_id = chore_id.lastrowid
+        connection.execute(
+            """INSERT INTO weekly_assignments (
+                   family_member_id, chore_id, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-11-16', '2026-11-22', 'Kitchen', 4)""",
+            (chore_id,),
+        )
+        assignment = connection.execute(
+            """INSERT INTO weekly_assignments (
+                   family_member_id, chore_id, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-11-23', '2026-11-29', 'Kitchen', NULL)""",
+            (chore_id,),
+        ).lastrowid
+        assert (
+            connection.execute(
+                "SELECT chore_token_value_snapshot FROM weekly_assignments "
+                "WHERE id = ?",
+                (assignment,),
+            ).fetchone()[0]
+            is None
+        )
+        connection.execute(
+            """INSERT INTO daily_chore_claims (
+                   family_member_id, chore_id, claim_date, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-11-16', '2026-11-16', '2026-11-22',
+                       'Kitchen', 3)""",
+            (chore_id,),
+        )
+
+        for statement in (
+            """INSERT INTO weekly_assignments (
+                   family_member_id, chore_id, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-11-30', '2026-12-06', 'Kitchen', 2.5)""",
+            """INSERT INTO weekly_assignments (
+                   family_member_id, chore_id, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-12-07', '2026-12-13', 'Kitchen', -1)""",
+            """INSERT INTO daily_chore_claims (
+                   family_member_id, chore_id, claim_date, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-11-17', '2026-11-16', '2026-11-22',
+                       'Kitchen', 1.5)""",
+            """INSERT INTO daily_chore_claims (
+                   family_member_id, chore_id, claim_date, week_start, week_end,
+                   chore_name_snapshot, chore_token_value_snapshot
+               )
+               VALUES (1, ?, '2026-11-18', '2026-11-16', '2026-11-22',
+                       'Kitchen', -2)""",
+        ):
+            try:
+                connection.execute(statement, (chore_id,))
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError("invalid token snapshot was accepted")
+
+        connection.execute(
+            "UPDATE chores SET token_value = 9 WHERE id = ?", (chore_id,)
+        )
+        try:
+            connection.execute(
+                "INSERT INTO chores (name, token_value) VALUES ('Bad', 2.5)"
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("fractional chore token value was accepted")
+        try:
+            connection.execute(
+                "INSERT INTO chores (name, token_value) VALUES ('Bad', -1)"
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("negative chore token value was accepted")
+
+
+def test_token_ledger_constraints_triggers_and_balance_backstop(tmp_path) -> None:
+    database_path = tmp_path / "token-ledger.db"
+    config = migration_config(database_path)
+    command.upgrade(config, "head")
+
+    with read_connection(database_path) as connection:
+        connection.execute(
+            "INSERT INTO administrators (email) VALUES ('admin@example.test')"
+        )
+        connection.execute("INSERT INTO family_members (display_name) VALUES ('Alex')")
+
+        award = connection.execute(
+            """INSERT INTO token_transactions (
+                   family_member_id, amount, transaction_type, source_type,
+                   source_id, idempotency_key, description, created_at,
+                   activity_date, actor_administrator_id
+               )
+               VALUES (1, 5, 'chore_award', 'weekly_assignment', '10',
+                       'chore_award:weekly_assignment:10:2026-11-16',
+                       'Kitchen completed on 2026-11-16',
+                       '2026-11-16T18:00:00Z', '2026-11-16', NULL)"""
+        ).lastrowid
+        assert award == 1
+        assert (
+            connection.execute(
+                "SELECT amount FROM token_transactions WHERE id = 1"
+            ).fetchone()[0]
+            == 5
+        )
+
+        for statement, label in (
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, 5, 'chore_award', 'weekly_assignment', '11',
+                           'chore_award:weekly_assignment:10:2026-11-16',
+                           'Duplicate', '2026-11-16T18:00:00Z', '2026-11-16', NULL)""",
+                "idempotency key uniqueness",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, 0, 'admin_adjustment', NULL, NULL, 'zero',
+                           'Zero', '2026-11-16T18:00:00Z', '2026-11-16', 1)""",
+                "zero amount",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, 5, 'chore_award', 'reward_redemption', '1',
+                           'bad-source', 'Bad', '2026-11-16T18:00:00Z',
+                           '2026-11-16', NULL)""",
+                "award source type",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, -5, 'reward_redemption', 'weekly_assignment', '1',
+                           'bad-charge', 'Bad', '2026-11-16T18:00:00Z',
+                           '2026-11-16', NULL)""",
+                "redemption sign/source",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, 5, 'admin_adjustment', NULL, NULL,
+                           'actor-required', 'No actor',
+                           '2026-11-16T18:00:00Z', '2026-11-16', NULL)""",
+                "admin adjustment actor",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, -6, 'admin_adjustment', NULL, NULL,
+                           'overdraft', 'Too much', '2026-11-16T18:00:00Z',
+                           '2026-11-16', 1)""",
+                "negative balance trigger",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (999, 1, 'chore_award', 'weekly_assignment', '1',
+                           'missing-fk', 'Missing',
+                           '2026-11-16T18:00:00Z', '2026-11-16', NULL)""",
+                "foreign key",
+            ),
+            (
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, 1, 'chore_award', 'weekly_assignment', '2',
+                           'blank-description', '   ',
+                           '2026-11-16T18:00:00Z', '2026-11-16', NULL)""",
+                "blank description",
+            ),
+        ):
+            try:
+                connection.execute(statement)
+            except sqlite3.IntegrityError as error:
+                if label == "negative balance trigger":
+                    assert "balance cannot be negative" in str(error)
+            else:
+                raise AssertionError(f"ledger accepted invalid row: {label}")
+
+        for statement, expected in (
+            (
+                "UPDATE token_transactions SET amount = 9 WHERE id = 1",
+                "immutable",
+            ),
+            ("DELETE FROM token_transactions WHERE id = 1", "cannot be deleted"),
+        ):
+            try:
+                connection.execute(statement)
+            except sqlite3.IntegrityError as error:
+                assert expected in str(error)
+            else:
+                raise AssertionError(f"ledger mutation succeeded: {statement}")
+
+        connection.execute(
+            """INSERT INTO token_transactions (
+                   family_member_id, amount, transaction_type, source_type,
+                   source_id, idempotency_key, description, created_at,
+                   activity_date, actor_administrator_id
+               )
+               VALUES (1, -5, 'reward_redemption', 'reward_redemption', '1',
+                       'charge-one', 'Reward redeemed',
+                       '2026-11-16T19:00:00Z', '2026-11-16', 1)"""
+        )
+        assert (
+            connection.execute(
+                "SELECT COALESCE(SUM(amount), 0) FROM token_transactions"
+            ).fetchone()[0]
+            == 0
+        )
+        try:
+            connection.execute(
+                """INSERT INTO token_transactions (
+                       family_member_id, amount, transaction_type, source_type,
+                       source_id, idempotency_key, description, created_at,
+                       activity_date, actor_administrator_id
+                   )
+                   VALUES (1, -1, 'reward_redemption', 'reward_redemption', '2',
+                           'charge-two', 'Reward redeemed',
+                           '2026-11-16T19:00:00Z', '2026-11-16', 1)"""
+            )
+        except sqlite3.IntegrityError as error:
+            assert "balance cannot be negative" in str(error)
+        else:
+            raise AssertionError("negative balance was accepted")
+
+
+def test_reward_catalog_redemption_events_constraints_and_indexes(tmp_path) -> None:
+    database_path = tmp_path / "token-redemptions.db"
+    config = migration_config(database_path)
+    command.upgrade(config, "head")
+
+    with read_connection(database_path) as connection:
+        connection.execute(
+            "INSERT INTO administrators (email) VALUES ('admin@example.test')"
+        )
+        connection.execute("INSERT INTO family_members (display_name) VALUES ('Alex')")
+        reward_id = connection.execute(
+            """INSERT INTO rewards (
+                   name, description, token_cost, is_active, sort_order
+               )
+               VALUES ('Movie night', 'Pick a film', 5, 1, 0)"""
+        ).lastrowid
+        for statement, label in (
+            (
+                "INSERT INTO rewards (name, token_cost) VALUES ('   ', 5)",
+                "blank reward name",
+            ),
+            (
+                "INSERT INTO rewards (name, token_cost) VALUES ('Free', 0)",
+                "zero reward cost",
+            ),
+            (
+                "INSERT INTO rewards (name, token_cost) VALUES ('Frac', 1.5)",
+                "fractional reward cost",
+            ),
+            (
+                "INSERT INTO rewards (name, token_cost, sort_order) "
+                "VALUES ('Neg', 5, -1)",
+                "negative sort order",
+            ),
+        ):
+            try:
+                connection.execute(statement)
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError(f"reward accepted invalid row: {label}")
+
+        redemption_id = connection.execute(
+            """INSERT INTO reward_redemptions (
+                   family_member_id, reward_id, reward_name_snapshot,
+                   reward_description_snapshot, token_cost_snapshot,
+                   status, requested_at, updated_at
+               )
+               VALUES (1, ?, 'Movie night', 'Pick a film', 5,
+                       'pending', '2026-11-20T10:00:00Z',
+                       '2026-11-20T10:00:00Z')""",
+            (reward_id,),
+        ).lastrowid
+        try:
+            connection.execute(
+                """INSERT INTO reward_redemptions (
+                       family_member_id, reward_id, reward_name_snapshot,
+                       reward_description_snapshot, token_cost_snapshot,
+                       status, requested_at, updated_at
+                   )
+                   VALUES (1, ?, 'Movie night', 'Pick a film', 5,
+                           'pending', '2026-11-20T11:00:00Z',
+                           '2026-11-20T11:00:00Z')""",
+                (reward_id,),
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("duplicate pending redemption was accepted")
+
+        connection.execute(
+            """INSERT INTO reward_redemption_events (
+                   reward_redemption_id, from_status, to_status,
+                   administrator_id, reason, created_at
+               )
+               VALUES (?, NULL, 'pending', NULL, NULL,
+                       '2026-11-20T10:00:00Z')""",
+            (redemption_id,),
+        )
+        try:
+            connection.execute(
+                """INSERT INTO reward_redemption_events (
+                       reward_redemption_id, from_status, to_status,
+                       administrator_id, reason, created_at
+                   )
+                   VALUES (?, NULL, 'pending', NULL, NULL,
+                           '2026-11-20T10:05:00Z')""",
+                (redemption_id,),
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("duplicate redemption event was accepted")
+
+        try:
+            connection.execute(
+                """INSERT INTO reward_redemption_events (
+                       reward_redemption_id, from_status, to_status,
+                       administrator_id, reason, created_at
+                   )
+                   VALUES (?, 'pending', 'approved', NULL, NULL,
+                           '2026-11-20T10:10:00Z')""",
+                (redemption_id,),
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("transition event without admin was accepted")
+
+        try:
+            connection.execute(
+                """INSERT INTO reward_redemption_events (
+                       reward_redemption_id, from_status, to_status,
+                       administrator_id, reason, created_at
+                   )
+                   VALUES (?, 'pending', 'pending', 1, NULL,
+                           '2026-11-20T10:10:00Z')""",
+                (redemption_id,),
+            )
+        except sqlite3.IntegrityError:
+            pass
+        else:
+            raise AssertionError("same-status redemption event was accepted")
+
+        for statement in (
+            "UPDATE reward_redemptions SET reward_name_snapshot = 'Changed'",
+            "DELETE FROM reward_redemptions",
+            "UPDATE reward_redemption_events SET to_status = 'approved'",
+            "DELETE FROM reward_redemption_events",
+        ):
+            try:
+                connection.execute(statement)
+            except sqlite3.IntegrityError:
+                pass
+            else:
+                raise AssertionError(f"redemption mutation succeeded: {statement}")
+
+        # Projection updates allow resolving the request while the snapshot
+        # stays untouched, which also clears the pending uniqueness guard.
+        connection.execute(
+            """UPDATE reward_redemptions
+               SET status = 'approved', approved_at = '2026-11-20T10:10:00Z',
+                   decision_administrator_id = 1,
+                   updated_at = '2026-11-20T10:10:00Z'
+               WHERE id = ?""",
+            (redemption_id,),
+        )
+        connection.execute(
+            """INSERT INTO reward_redemptions (
+                   family_member_id, reward_id, reward_name_snapshot,
+                   reward_description_snapshot, token_cost_snapshot,
+                   status, requested_at, updated_at
+               )
+               VALUES (1, ?, 'Movie night', 'Pick a film', 5,
+                       'pending', '2026-11-21T11:00:00Z',
+                       '2026-11-21T11:00:00Z')""",
+            (reward_id,),
+        )
+
+        indexes = {
+            row["name"]
+            for row in connection.execute(
+                """SELECT name FROM sqlite_master
+                   WHERE type = 'index' AND name NOT LIKE 'sqlite_%'"""
+            )
+        }
+        assert {
+            "ix_token_transactions_member_created",
+            "ix_token_transactions_member_activity",
+            "ix_token_transactions_source",
+            "ix_rewards_active_order",
+            "ux_reward_redemptions_pending",
+            "ix_reward_redemptions_member_requested",
+            "ix_reward_redemptions_status_requested",
+            "ix_reward_redemptions_reward",
+            "ix_reward_redemption_events_redemption",
+        } <= indexes
+
+    command.downgrade(config, "0014_chore_classifications")
+    with read_connection(database_path) as connection:
+        tables = {
+            row["name"]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        assert {
+            "token_transactions",
+            "rewards",
+            "reward_redemptions",
+            "reward_redemption_events",
+        }.isdisjoint(tables)
+        chore_columns = {
+            row["name"] for row in connection.execute("PRAGMA table_info(chores)")
+        }
+        assignment_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(weekly_assignments)")
+        }
+        claim_columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(daily_chore_claims)")
+        }
+        assert "token_value" not in chore_columns
+        assert "chore_token_value_snapshot" not in assignment_columns
+        assert "chore_token_value_snapshot" not in claim_columns
+        assert (
+            connection.execute("SELECT COUNT(*) FROM family_members").fetchone()[0] == 1
+        )

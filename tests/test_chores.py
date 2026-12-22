@@ -551,3 +551,107 @@ def test_chore_minimum_age_defaults_validates_and_clears(tmp_path, monkeypatch):
         ).status_code
         == 422
     )
+
+
+def test_chore_token_value_defaults_validates_is_independent_and_updates(
+    tmp_path, monkeypatch
+):
+    client, _ = prepare_client(tmp_path, monkeypatch)
+    headers = admin_headers()
+
+    defaulted = client.post(
+        "/chores",
+        json={"name": "Kitchen", "weight": 7, "classification": "primary"},
+        headers=headers,
+    )
+    assert defaulted.status_code == 201
+    assert defaulted.json()["token_value"] == 0
+    assert defaulted.json()["weight"] == 7
+
+    valued = client.post(
+        "/chores",
+        json={
+            "name": "Yard",
+            "weight": 3,
+            "token_value": 5,
+            "classification": "primary",
+        },
+        headers=headers,
+    )
+    assert valued.status_code == 201
+    assert valued.json()["token_value"] == 5
+    assert valued.json()["weight"] == 3
+    chore_id = valued.json()["id"]
+
+    listed = {
+        chore["id"]: (chore["weight"], chore["token_value"])
+        for chore in client.get("/chores", headers=headers).json()
+    }
+    assert listed == {
+        defaulted.json()["id"]: (7, 0),
+        chore_id: (3, 5),
+    }
+    assert client.get(f"/chores/{chore_id}", headers=headers).json()["token_value"] == 5
+
+    updated = client.patch(
+        f"/chores/{chore_id}", json={"token_value": 9}, headers=headers
+    )
+    assert updated.status_code == 200
+    assert updated.json()["token_value"] == 9
+    assert updated.json()["weight"] == 3
+
+    zero = client.patch(f"/chores/{chore_id}", json={"token_value": 0}, headers=headers)
+    assert zero.status_code == 200
+    assert zero.json()["token_value"] == 0
+
+    renamed = client.patch(
+        f"/chores/{chore_id}", json={"name": "Yard work"}, headers=headers
+    )
+    assert renamed.status_code == 200
+    assert renamed.json()["token_value"] == 0
+    assert renamed.json()["weight"] == 3
+
+    for invalid in (-1, 2.5, True, "3", None, 2**63):
+        patch = client.patch(
+            f"/chores/{chore_id}", json={"token_value": invalid}, headers=headers
+        )
+        assert patch.status_code == 422, invalid
+        create = client.post(
+            "/chores",
+            json={
+                "name": "Invalid token",
+                "token_value": invalid,
+                "classification": "primary",
+            },
+            headers=headers,
+        )
+        assert create.status_code == 422, invalid
+    assert client.get(f"/chores/{chore_id}", headers=headers).json()["token_value"] == 0
+
+
+def test_service_validates_token_value_for_direct_callers(tmp_path, monkeypatch):
+    _, database_path = prepare_client(tmp_path, monkeypatch)
+    service = FamilyChoreManagementService(
+        SQLiteFamilyChoreManagementPersistence(database_path)
+    )
+
+    chore = service.create_chore(
+        "Custom tokens", "", False, 2, 4, classification="primary"
+    )
+    assert chore["weight"] == 2
+    assert chore["token_value"] == 4
+
+    for invalid in (-1, 2.5, True, "3", 2**63):
+        with pytest.raises(ManagementError) as error:
+            service.create_chore(
+                "Invalid tokens",
+                "",
+                False,
+                token_value=invalid,
+                classification="primary",
+            )
+        assert error.value.code == "invalid_token_value"
+        with pytest.raises(ManagementError) as update_error:
+            service.update_chore(chore["id"], {"token_value": invalid})
+        assert update_error.value.code == "invalid_token_value"
+    assert service.get_chore(chore["id"])["token_value"] == 4

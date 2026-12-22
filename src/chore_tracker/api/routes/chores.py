@@ -12,8 +12,11 @@ from chore_tracker.application.services.chore_classification import (
     ChoreClassification,
 )
 from chore_tracker.application.services.family_chore_management import (
+    CHORE_TOKEN_VALUE_MAX,
+    CHORE_TOKEN_VALUE_MIN,
     CHORE_WEIGHT_MAX,
     CHORE_WEIGHT_MIN,
+    DEFAULT_CHORE_TOKEN_VALUE,
     DEFAULT_CHORE_WEIGHT,
     MINIMUM_AGE_MAX,
     MINIMUM_AGE_MIN,
@@ -36,6 +39,12 @@ class ChoreCreate(BaseModel):
         le=CHORE_WEIGHT_MAX,
         strict=True,
     )
+    token_value: int = Field(
+        default=DEFAULT_CHORE_TOKEN_VALUE,
+        ge=CHORE_TOKEN_VALUE_MIN,
+        le=CHORE_TOKEN_VALUE_MAX,
+        strict=True,
+    )
     is_active: bool = False
     classification: ChoreClassification
     minimum_age: int | None = Field(
@@ -54,6 +63,12 @@ class ChoreUpdate(BaseModel):
         default=None,
         ge=CHORE_WEIGHT_MIN,
         le=CHORE_WEIGHT_MAX,
+        strict=True,
+    )
+    token_value: int | None = Field(
+        default=None,
+        ge=CHORE_TOKEN_VALUE_MIN,
+        le=CHORE_TOKEN_VALUE_MAX,
         strict=True,
     )
     is_active: bool | None = None
@@ -104,6 +119,7 @@ def _call(operation, *args, **kwargs):
             "chore_requires_checklist": 422,
             "invalid_weight": 422,
             "invalid_minimum_age": 422,
+            "invalid_token_value": 422,
             "invalid_classification": 422,
             "active_checklist_required": 409,
             "last_active_item": 409,
@@ -131,6 +147,7 @@ def create_chore(
         body.description,
         body.is_active,
         body.weight,
+        token_value=body.token_value,
         classification=body.classification.value,
         minimum_age=body.minimum_age,
     )

@@ -30,7 +30,7 @@ class SQLiteFamilyChoreManagementPersistence:
     @staticmethod
     def _chore(connection, chore_id: int):
         row = connection.execute(
-            """SELECT id, name, description, weight, classification,
+            """SELECT id, name, description, weight, token_value, classification,
                       minimum_age, is_active, created_at, updated_at
                FROM chores WHERE id = ?""",
             (chore_id,),
@@ -133,14 +133,15 @@ class SQLiteFamilyChoreManagementPersistence:
         weight: int,
         classification: str,
         minimum_age: int | None,
+        token_value: int,
     ):
         with transaction(self._database_path) as connection:
             chore_id = connection.execute(
                 """INSERT INTO chores
-                   (name, description, is_active, weight, classification,
+                   (name, description, is_active, weight, token_value, classification,
                     minimum_age)
-                   VALUES (?, ?, 0, ?, ?, ?)""",
-                (name, description, weight, classification, minimum_age),
+                   VALUES (?, ?, 0, ?, ?, ?, ?)""",
+                (name, description, weight, token_value, classification, minimum_age),
             ).lastrowid
             if chore_id is None:
                 raise RuntimeError("The chore insert did not return an ID")
