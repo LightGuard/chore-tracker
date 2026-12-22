@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
-from datetime import datetime
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI
@@ -18,6 +18,7 @@ from chore_tracker.adapters.sqlite.family_chore_management import (
 )
 from chore_tracker.adapters.sqlite.health import SQLiteReadinessProbe
 from chore_tracker.adapters.sqlite.themes import SQLiteThemePersistence
+from chore_tracker.adapters.sqlite.token_economy import SQLiteTokenEconomyPersistence
 from chore_tracker.adapters.sqlite.weekly_assignments import (
     SQLiteWeeklyAssignmentPersistence,
 )
@@ -35,12 +36,19 @@ from chore_tracker.api.routes.family_members import router as family_members_rou
 from chore_tracker.api.routes.health import router as health_router
 from chore_tracker.api.routes.reports import router as reports_router
 from chore_tracker.api.routes.themes import router as themes_router
+from chore_tracker.api.routes.token_economy import (
+    admin_router as token_admin_router,
+)
+from chore_tracker.api.routes.token_economy import (
+    child_router as token_child_router,
+)
 from chore_tracker.application.services.authentication import AuthenticationService
 from chore_tracker.application.services.child_views import ChildViewsService
 from chore_tracker.application.services.family_chore_management import (
     FamilyChoreManagementService,
 )
 from chore_tracker.application.services.themes import ThemeService
+from chore_tracker.application.services.token_economy import TokenEconomyService
 from chore_tracker.application.services.weekly_assignment_generation import (
     WeeklyAssignmentGenerationService,
 )
@@ -205,6 +213,18 @@ app.state.report_service_factory = lambda: WeeklyReportService(
     settings.report_timezone,
 )
 app.state.theme_service = ThemeService(SQLiteThemePersistence(settings.database_path))
+app.state.token_economy_service = TokenEconomyService(
+    SQLiteTokenEconomyPersistence(settings.database_path),
+    settings.report_timezone,
+)
+app.state.token_economy_service_factory = lambda configured_settings: (
+    TokenEconomyService(
+        SQLiteTokenEconomyPersistence(configured_settings.database_path),
+        configured_settings.report_timezone,
+    )
+)
+app.state.token_economy_now = lambda: datetime.now(ZoneInfo(settings.report_timezone))
+app.state.token_economy_now_utc = lambda: datetime.now(UTC)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted({settings.app_origin, settings.passkey_origin}),
@@ -218,6 +238,9 @@ app.include_router(auth_router)
 app.include_router(chores_router)
 app.include_router(reports_router)
 app.include_router(assignments_router)
-# Register child views before the dynamic /family-members/{family_member_id} route.
+# Register token routes and child views before the dynamic
+# /family-members/{family_member_id} route.
+app.include_router(token_child_router)
 app.include_router(child_views_router)
+app.include_router(token_admin_router)
 app.include_router(family_members_router)
