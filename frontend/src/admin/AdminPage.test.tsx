@@ -217,6 +217,76 @@ describe("administrator protected screens", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows the tokens workspace to an authenticated administrator", async () => {
+    installFetch((url) => {
+      if (url.endsWith("/auth/setup")) {
+        return jsonResponse({
+          setup_required: false,
+          enrollment_pending: false,
+        });
+      }
+      if (url.endsWith("/auth/me")) {
+        return jsonResponse({ id: 1, email: "first@example.test" });
+      }
+      if (url.endsWith("/token-balances") || url.endsWith("/rewards")) {
+        return jsonResponse([]);
+      }
+      if (url.endsWith("/family-members")) return jsonResponse([]);
+      if (url.includes("/token-transactions")) {
+        return jsonResponse({ items: [], total: 0, limit: 25, offset: 0 });
+      }
+      if (url.includes("/reward-redemptions")) {
+        return jsonResponse({ items: [], total: 0, limit: 25, offset: 0 });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    renderAdmin("/admin/tokens");
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "Signed in as first@example.test",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Household token economy" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Tokens & rewards" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tokens & rewards" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Family members" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Chore catalog" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("keeps the tokens workspace closed for an unauthenticated visitor", async () => {
+    installFetch((url) => {
+      if (url.endsWith("/auth/setup")) {
+        return jsonResponse({
+          setup_required: false,
+          enrollment_pending: false,
+        });
+      }
+      return jsonResponse({ detail: "Authentication required" }, 401);
+    });
+
+    renderAdmin("/admin/tokens");
+
+    expect(
+      await screen.findByRole("heading", { name: "Administrator sign in" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Household token economy" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("keeps weekly report history closed for an unauthenticated visitor", async () => {
     installFetch((url) => {
       if (url.endsWith("/auth/setup")) {

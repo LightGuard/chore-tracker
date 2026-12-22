@@ -40,6 +40,7 @@ import { ChoreManager } from "./ChoreManager";
 import { FamilyMemberManager } from "./FamilyMemberManager";
 import { ReportDetail } from "./ReportDetail";
 import { ReportHistory } from "./ReportHistory";
+import { TokenRewardsManager } from "./TokenRewardsManager";
 import { authenticatePasskey, registerPasskey } from "./passkeys";
 
 type Administrator = { id: number; email: string; theme_id?: string | null };
@@ -77,6 +78,7 @@ export function AdminPage() {
   const location = useLocation();
   const { weekStart } = useParams<{ weekStart?: string }>();
   const reportsView = location.pathname.startsWith("/admin/reports");
+  const tokensView = location.pathname.startsWith("/admin/tokens");
   const enrollmentToken = new URLSearchParams(
     window.location.hash.slice(1),
   ).get("token");
@@ -343,21 +345,30 @@ export function AdminPage() {
             administratorEmail={administrator.email}
             busy={busy}
             reportsView={reportsView}
+            tokensView={tokensView}
             onLogout={handleLogout}
           >
             <header className="admin-page-head">
               <div className="admin-page-kicker">
-                {reportsView ? "Weekly archive" : "Signed-in administration"}
+                {tokensView
+                  ? "Token economy"
+                  : reportsView
+                    ? "Weekly archive"
+                    : "Signed-in administration"}
               </div>
               <h1>
-                {reportsView
-                  ? "Weekly reports"
-                  : "One house, one control room."}
+                {tokensView
+                  ? "Tokens & rewards"
+                  : reportsView
+                    ? "Weekly reports"
+                    : "One house, one control room."}
               </h1>
               <p>
-                {reportsView
-                  ? "Browse immutable Monday–Sunday completion snapshots generated for the household."
-                  : "Manage the household roster, chore catalog, weekly assignments, weekly reports, and administrator access without changing the underlying workflow."}
+                {tokensView
+                  ? "Manage reward catalog entries, review child reward requests, inspect the immutable token ledger, and record reasoned adjustments."
+                  : reportsView
+                    ? "Browse immutable Monday–Sunday completion snapshots generated for the household."
+                    : "Manage the household roster, chore catalog, weekly assignments, weekly reports, and administrator access without changing the underlying workflow."}
               </p>
             </header>
 
@@ -369,6 +380,7 @@ export function AdminPage() {
               invitationEmail={invitationEmail}
               invitationUrl={invitationUrl}
               reportsView={reportsView}
+              tokensView={tokensView}
               reportWeek={weekStart}
               onInvitationEmailChange={setInvitationEmail}
               onInvitation={handleInvitation}
@@ -379,14 +391,18 @@ export function AdminPage() {
           <main className="app-shell admin-shell admin-auth-shell">
             <View gap={1} paddingBlock={3}>
               <Text as="h1" variant="headline-1">
-                {reportsView
-                  ? "Weekly reports"
-                  : "Chore Tracker administration"}
+                {tokensView
+                  ? "Tokens & rewards"
+                  : reportsView
+                    ? "Weekly reports"
+                    : "Chore Tracker administration"}
               </Text>
               <Text color="neutral-faded">
-                {reportsView
-                  ? "Browse immutable Monday–Sunday completion snapshots generated for the household."
-                  : "Administrator access uses passkeys. Child profiles remain separate and are not signed-in accounts."}
+                {tokensView
+                  ? "Administrator access uses passkeys. Child reward requests stay protected behind the same signed-in session."
+                  : reportsView
+                    ? "Browse immutable Monday–Sunday completion snapshots generated for the household."
+                    : "Administrator access uses passkeys. Child profiles remain separate and are not signed-in accounts."}
               </Text>
             </View>
 
@@ -552,6 +568,7 @@ type SignedInProps = {
   invitationEmail: string;
   invitationUrl: string;
   reportsView: boolean;
+  tokensView: boolean;
   reportWeek?: string;
   onInvitationEmailChange: (value: string) => void;
   onInvitation: (event: FormEvent<HTMLFormElement>) => Promise<void>;
@@ -580,6 +597,12 @@ function AdminOverview() {
           <span>Profiles, chore catalog, checklist order.</span>
           <i aria-hidden="true">→</i>
         </a>
+        <Link className="admin-overview-card" to="/admin/tokens">
+          <span className="admin-overview-tag">Points</span>
+          <strong>Tokens &amp; rewards</strong>
+          <span>Reward catalog, requests, ledger, adjustments.</span>
+          <i aria-hidden="true">→</i>
+        </Link>
         <Link className="admin-overview-card" to="/admin/reports">
           <span className="admin-overview-tag">Archive</span>
           <strong>Weekly reports</strong>
@@ -603,6 +626,7 @@ function SignedInContent({
   invitationEmail,
   invitationUrl,
   reportsView,
+  tokensView,
   reportWeek,
   onInvitationEmailChange,
   onInvitation,
@@ -610,7 +634,9 @@ function SignedInContent({
 }: SignedInProps) {
   return (
     <div className="admin-screen-content">
-      {reportsView ? (
+      {tokensView ? (
+        <TokenRewardsManager onSessionExpired={onSessionExpired} />
+      ) : reportsView ? (
         reportWeek ? (
           <ReportDetail
             key={reportWeek}

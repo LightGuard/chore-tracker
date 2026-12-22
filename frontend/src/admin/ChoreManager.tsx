@@ -49,6 +49,9 @@ const CHORE_WEIGHT_MAX = 10;
 const CHORE_WEIGHT_ERROR =
   `Weight must be a whole number between ${CHORE_WEIGHT_MIN} ` +
   `and ${CHORE_WEIGHT_MAX}.`;
+const TOKEN_VALUE_ERROR = "Token value must be a whole number that is 0 or more.";
+const TOKEN_VALUE_HELP =
+  "0 earns no tokens; existing assignments keep their saved value.";
 
 const MINIMUM_AGE_MIN = 0;
 const MINIMUM_AGE_MAX = 120;
@@ -102,11 +105,22 @@ function parseWeight(raw: string): number | null {
   return value;
 }
 
+function parseTokenValue(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 0) {
+    return null;
+  }
+  return value;
+}
+
 export function ChoreManager({ onSessionExpired }: Props) {
   const [chores, setChores] = useState<ManagedChore[]>([]);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [weight, setWeight] = useState("1");
+  const [tokenValue, setTokenValue] = useState("0");
   const [classification, setClassification] = useState<ChoreClassification>(
     "primary",
   );
@@ -222,11 +236,17 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setError(MINIMUM_AGE_ERROR);
       return;
     }
+    const parsedTokenValue = parseTokenValue(tokenValue);
+    if (parsedTokenValue === null) {
+      setError(TOKEN_VALUE_ERROR);
+      return;
+    }
     const created = await run(() =>
       createChore({
         name: cleaned,
         description: description.trim(),
         weight: parsedWeight,
+        tokenValue: parsedTokenValue,
         classification,
         minimumAge: parsedMinimumAge,
       }),
@@ -237,6 +257,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setDescription("");
       setWeight("1");
       setMinimumAge("");
+      setTokenValue("0");
     }
   }
 
@@ -246,6 +267,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
       name: string;
       description: string;
       weight: string;
+      tokenValue: string;
       classification: string;
       minimumAge: string;
     },
@@ -265,6 +287,11 @@ export function ChoreManager({ onSessionExpired }: Props) {
       setError(MINIMUM_AGE_ERROR);
       return;
     }
+    const parsedTokenValue = parseTokenValue(changes.tokenValue);
+    if (parsedTokenValue === null) {
+      setError(TOKEN_VALUE_ERROR);
+      return;
+    }
     const nextClassification = isChoreClassification(changes.classification)
       ? changes.classification
       : null;
@@ -274,6 +301,7 @@ export function ChoreManager({ onSessionExpired }: Props) {
         description: changes.description.trim(),
         weight: parsedWeight,
         minimum_age: parsedMinimumAge,
+        token_value: parsedTokenValue,
         ...(nextClassification ? { classification: nextClassification } : {}),
       }),
     );
@@ -431,6 +459,18 @@ export function ChoreManager({ onSessionExpired }: Props) {
                     the day it runs.
                   </Text>
                 </FormControl>
+                <FormControl id="new-chore-token-value">
+                  <FormControl.Label>New chore token value</FormControl.Label>
+                  <TextField
+                    name="token_value"
+                    value={tokenValue}
+                    onChange={({ value }) => setTokenValue(value)}
+                    inputAttributes={{ type: "number", step: "any" }}
+                  />
+                  <Text variant="caption-1" color="neutral-faded">
+                    {TOKEN_VALUE_HELP}
+                  </Text>
+                </FormControl>
                 <FormControl id="new-chore-classification">
                   <FormControl.Label>New chore classification</FormControl.Label>
                   <Select
@@ -582,6 +622,7 @@ type ChoreCardProps = {
     name: string;
     description: string;
     weight: string;
+    tokenValue: string;
     classification: string;
     minimumAge: string;
   }) => void;
@@ -608,6 +649,7 @@ function ChoreCard({
   const [name, setName] = useState(chore.name);
   const [description, setDescription] = useState(chore.description);
   const [weight, setWeight] = useState(String(chore.weight));
+  const [tokenValue, setTokenValue] = useState(String(chore.token_value));
   const [classification, setClassification] = useState(chore.classification ?? "");
   const [minimumAge, setMinimumAge] = useState(
     chore.minimum_age === null ? "" : String(chore.minimum_age),
@@ -618,6 +660,10 @@ function ChoreCard({
   useEffect(() => setName(chore.name), [chore.name]);
   useEffect(() => setDescription(chore.description), [chore.description]);
   useEffect(() => setWeight(String(chore.weight)), [chore.weight]);
+  useEffect(
+    () => setTokenValue(String(chore.token_value)),
+    [chore.token_value],
+  );
   useEffect(
     () => setClassification(chore.classification ?? ""),
     [chore.classification],
@@ -710,6 +756,18 @@ function ChoreCard({
               only.
             </Text>
           </FormControl>
+          <FormControl id={`chore-token-value-${chore.id}`}>
+            <FormControl.Label>Token value</FormControl.Label>
+            <TextField
+              name="token_value"
+              value={tokenValue}
+              onChange={({ value }) => setTokenValue(value)}
+              inputAttributes={{ type: "number", step: "any" }}
+            />
+            <Text variant="caption-1" color="neutral-faded">
+              {TOKEN_VALUE_HELP}
+            </Text>
+          </FormControl>
           <FormControl id={`chore-classification-${chore.id}`}>
             <FormControl.Label>Classification</FormControl.Label>
             <Select
@@ -733,7 +791,14 @@ function ChoreCard({
             <Button
               disabled={busy}
               onClick={() =>
-                onSave({ name, description, weight, classification, minimumAge })
+                onSave({
+                  name,
+                  description,
+                  weight,
+                  tokenValue,
+                  classification,
+                  minimumAge,
+                })
               }
             >
               Save chore details

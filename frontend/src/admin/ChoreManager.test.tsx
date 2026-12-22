@@ -46,6 +46,7 @@ const INITIAL_CHORES: ManagedChore[] = [
     name: "Kitchen",
     description: "Clean the kitchen.",
     weight: 2,
+    token_value: 0,
     is_active: true,
     classification: "primary",
     minimum_age: null,
@@ -62,6 +63,7 @@ const UNCLASSIFIED_CHORES: ManagedChore[] = [
     name: "Attic",
     description: "Sort the attic boxes.",
     weight: 1,
+    token_value: 0,
     is_active: true,
     classification: null,
     minimum_age: null,
@@ -78,6 +80,7 @@ const CAROUSEL_CHORES: ManagedChore[] = [
     is_active: true,
     classification: "primary",
     minimum_age: null,
+    token_value: 0,
     checklist_items: [],
   },
   {
@@ -88,6 +91,7 @@ const CAROUSEL_CHORES: ManagedChore[] = [
     is_active: false,
     classification: "primary",
     minimum_age: null,
+    token_value: 0,
     checklist_items: [
       { id: 21, label: "Load washer", position: 0, is_active: true, is_required: true },
     ],
@@ -100,6 +104,7 @@ const CAROUSEL_CHORES: ManagedChore[] = [
     is_active: false,
     classification: "primary",
     minimum_age: null,
+    token_value: 0,
     checklist_items: [],
   },
 ];
@@ -127,6 +132,7 @@ describe("chore manager", () => {
           name: body.name,
           description: body.description,
           weight: body.weight ?? 1,
+          token_value: body.token_value ?? 0,
           is_active: false,
           classification: body.classification ?? null,
           minimum_age: body.minimum_age ?? null,
@@ -436,6 +442,7 @@ describe("chore manager", () => {
           name: "Garage",
           description: "",
           weight: 1,
+          token_value: 0,
           is_active: false,
           classification: body.classification ?? null,
           minimum_age: body.minimum_age ?? null,
@@ -459,6 +466,7 @@ describe("chore manager", () => {
       name: "Garage",
       description: "",
       weight: 1,
+      token_value: 0,
       classification: "primary",
       minimum_age: null,
     });
@@ -480,6 +488,7 @@ describe("chore manager", () => {
           name: body.name,
           description: body.description,
           weight: body.weight,
+          token_value: body.token_value,
           is_active: false,
           classification: body.classification,
           minimum_age: body.minimum_age ?? null,
@@ -507,6 +516,7 @@ describe("chore manager", () => {
       name: "Garage",
       description: "",
       weight: 1,
+      token_value: 0,
       classification: "secondary",
       minimum_age: null,
     });
@@ -969,5 +979,183 @@ describe("chore manager", () => {
       changedTouches: [{ clientX: 100, clientY: 100 }],
     });
     expect(screen.getByText("Chore 1 of 3")).toBeInTheDocument();
+  });
+});
+
+describe("chore token values", () => {
+  it("defaults new token values to 0 with clear helper text and creates independently of weight", async () => {
+    let posted: unknown = null;
+    let nextId = 2;
+    let chores: ManagedChore[] = JSON.parse(JSON.stringify(INITIAL_CHORES));
+    installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(chores);
+      }
+      if (url.endsWith("/chores") && method === "POST") {
+        const body = JSON.parse(String(init?.body));
+        posted = body;
+        const created: ManagedChore = {
+          id: nextId++,
+          name: body.name,
+          description: body.description,
+          weight: body.weight,
+          token_value: body.token_value,
+          is_active: false,
+          classification: body.classification,
+          minimum_age: body.minimum_age,
+          checklist_items: [],
+        };
+        chores = [...chores, created];
+        return jsonResponse(created, 201);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("heading", { name: "Kitchen" });
+    expect(
+      screen.getAllByText(
+        "0 earns no tokens; existing assignments keep their saved value.",
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(screen.getByLabelText("New chore token value")).toHaveValue(0);
+
+    fireEvent.change(screen.getByLabelText("New chore name"), {
+      target: { value: "Garage" },
+    });
+    fireEvent.change(screen.getByLabelText("New chore weight (0–10)"), {
+      target: { value: "8" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create chore" }));
+    await screen.findByRole("article", { name: "Chore Garage" });
+    expect(posted).toEqual({
+      name: "Garage",
+      description: "",
+      weight: 8,
+      token_value: 0,
+      classification: "primary",
+      minimum_age: null,
+    });
+
+    fireEvent.change(screen.getByLabelText("New chore token value"), {
+      target: { value: "6" },
+    });
+    fireEvent.change(screen.getByLabelText("New chore name"), {
+      target: { value: "Laundry" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create chore" }));
+    await screen.findByRole("article", { name: "Chore Laundry" });
+    expect(posted).toEqual({
+      name: "Laundry",
+      description: "",
+      weight: 1,
+      token_value: 6,
+      classification: "primary",
+      minimum_age: null,
+    });
+  });
+
+  it("rejects invalid token values before calling the API", async () => {
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(INITIAL_CHORES);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    await screen.findByRole("heading", { name: "Kitchen" });
+
+    fireEvent.change(screen.getByLabelText("New chore name"), {
+      target: { value: "Garage" },
+    });
+    for (const invalid of ["-1", "2.5", "", "abc"]) {
+      fireEvent.change(screen.getByLabelText("New chore token value"), {
+        target: { value: invalid },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Create chore" }));
+      expect(
+        await screen.findByText(
+          "Token value must be a whole number that is 0 or more.",
+        ),
+      ).toBeInTheDocument();
+    }
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith("/chores") && init?.method === "POST",
+      ),
+    ).toBe(false);
+
+    const kitchen = screen.getByRole("article", { name: "Chore Kitchen" });
+    fireEvent.change(within(kitchen).getByLabelText("Token value"), {
+      target: { value: "-2" },
+    });
+    fireEvent.click(
+      within(kitchen).getByRole("button", { name: "Save chore details" }),
+    );
+    expect(
+      await screen.findByText(
+        "Token value must be a whole number that is 0 or more.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          String(url).endsWith("/chores/1") && init?.method === "PATCH",
+      ),
+    ).toBe(false);
+  });
+
+  it("saves token value on an existing chore without changing weight or classification", async () => {
+    const chores: ManagedChore[] = JSON.parse(JSON.stringify(INITIAL_CHORES));
+    const fetchMock = installFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/chores") && method === "GET") {
+        return jsonResponse(chores);
+      }
+      const choreIdMatch = url.match(/\/chores\/(\d+)$/);
+      if (choreIdMatch && method === "PATCH") {
+        const chore = chores.find(
+          (entry) => entry.id === Number(choreIdMatch[1]),
+        );
+        if (!chore) return jsonResponse({ detail: "Not found" }, 404);
+        Object.assign(chore, JSON.parse(String(init?.body)));
+        return jsonResponse(chore);
+      }
+      return jsonResponse({ detail: "Unexpected request" }, 500);
+    });
+
+    renderManager();
+    const kitchen = await screen.findByRole("article", {
+      name: "Chore Kitchen",
+    });
+    expect(within(kitchen).getByLabelText("Token value")).toHaveValue(0);
+    fireEvent.change(within(kitchen).getByLabelText("Token value"), {
+      target: { value: "6" },
+    });
+    fireEvent.click(
+      within(kitchen).getByRole("button", { name: "Save chore details" }),
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).endsWith("/chores/1") &&
+            init?.method === "PATCH" &&
+            JSON.parse(String(init.body)).token_value === 6 &&
+            JSON.parse(String(init.body)).weight === 2 &&
+            JSON.parse(String(init.body)).classification === "primary",
+        ),
+      ).toBe(true),
+    );
+    expect(
+      screen.getAllByText(
+        "0 earns no tokens; existing assignments keep their saved value.",
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
   });
 });
