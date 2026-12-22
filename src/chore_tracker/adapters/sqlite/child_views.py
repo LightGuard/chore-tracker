@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from chore_tracker.adapters.sqlite import transaction
+from chore_tracker.adapters.sqlite.token_economy import insert_chore_award
 
 
 class SQLiteChildViewsPersistence:
@@ -41,7 +42,7 @@ class SQLiteChildViewsPersistence:
             assignment = connection.execute(
                 """SELECT id, family_member_id, week_start, week_end,
                           chore_name_snapshot, chore_description_snapshot,
-                          chore_weight_snapshot
+                          chore_weight_snapshot, chore_token_value_snapshot
                    FROM weekly_assignments
                    WHERE family_member_id = ? AND week_start = ?""",
                 (family_member_id, week_start.isoformat()),
@@ -78,6 +79,7 @@ class SQLiteChildViewsPersistence:
                 "chore_name": assignment["chore_name_snapshot"],
                 "chore_description": assignment["chore_description_snapshot"],
                 "chore_weight": assignment["chore_weight_snapshot"],
+                "chore_token_value": assignment["chore_token_value_snapshot"],
                 "today": today,
                 "checklist_items": items,
                 "is_complete": bool(items)
@@ -106,6 +108,7 @@ class SQLiteChildViewsPersistence:
             "chore_name": row["chore_name_snapshot"],
             "chore_description": row["chore_description_snapshot"],
             "chore_weight": row["chore_weight_snapshot"],
+            "chore_token_value": row["chore_token_value_snapshot"],
             "claimed_at": row["claimed_at"],
             "is_completed": bool(row["is_completed"]),
         }
@@ -117,7 +120,9 @@ class SQLiteChildViewsPersistence:
                          claim.claim_date, claim.week_start, claim.week_end,
                          claim.chore_name_snapshot,
                          claim.chore_description_snapshot,
-                         claim.chore_weight_snapshot, claim.claimed_at,
+                         claim.chore_weight_snapshot,
+                         claim.chore_token_value_snapshot,
+                         claim.claimed_at,
                          COALESCE(completion.is_completed, 0) AS is_completed
                   FROM daily_chore_claims AS claim
                   LEFT JOIN daily_chore_claim_completions AS completion
@@ -261,7 +266,8 @@ class SQLiteChildViewsPersistence:
             if status == "inactive":
                 return {"inactive": True}
             chore = connection.execute(
-                """SELECT name, description, weight, is_active, classification
+                """SELECT name, description, weight, token_value,
+                          is_active, classification
                    FROM chores WHERE id = ?""",
                 (chore_id,),
             ).fetchone()
@@ -310,8 +316,9 @@ class SQLiteChildViewsPersistence:
                     """INSERT INTO daily_chore_claims
                        (family_member_id, chore_id, claim_date, week_start,
                         week_end, chore_name_snapshot,
-                        chore_description_snapshot, chore_weight_snapshot)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                        chore_description_snapshot, chore_weight_snapshot,
+                        chore_token_value_snapshot)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         family_member_id,
                         chore_id,
@@ -321,6 +328,7 @@ class SQLiteChildViewsPersistence:
                         chore["name"],
                         chore["description"],
                         chore["weight"],
+                        chore["token_value"],
                     ),
                 ).lastrowid
             except sqlite3.IntegrityError:
@@ -354,7 +362,9 @@ class SQLiteChildViewsPersistence:
             if status == "inactive":
                 return {"inactive": True}
             claim = connection.execute(
-                """SELECT id, claim_date FROM daily_chore_claims
+                """SELECT id, claim_date, chore_name_snapshot,
+                          chore_token_value_snapshot
+                   FROM daily_chore_claims
                    WHERE id = ? AND family_member_id = ?""",
                 (claim_id, family_member_id),
             ).fetchone()
@@ -380,6 +390,17 @@ class SQLiteChildViewsPersistence:
                        ELSE excluded.completed_at END""",
                 (claim_id, int(is_completed), completed_at),
             )
+            if is_completed:
+                insert_chore_award(
+                    connection,
+                    family_member_id=family_member_id,
+                    chore_token_value_snapshot=claim["chore_token_value_snapshot"],
+                    source_type="daily_chore_claim",
+                    source_id=claim_id,
+                    chore_name=claim["chore_name_snapshot"],
+                    completion_date=day,
+                    created_at=datetime.now(UTC),
+                )
             row = connection.execute(
                 f"{self._claim_select()} WHERE claim.id = ?",
                 (claim_id,),
@@ -395,7 +416,9 @@ class SQLiteChildViewsPersistence:
         if not member["is_active"]:
             return None, "inactive"
         assignment = connection.execute(
-            """SELECT id, week_start, week_end FROM weekly_assignments
+            """SELECT id, week_start, week_end, chore_name_snapshot,
+                      chore_token_value_snapshot
+               FROM weekly_assignments
                WHERE id = ? AND family_member_id = ?""",
             (assignment_id, family_member_id),
         ).fetchone()
@@ -505,6 +528,17 @@ class SQLiteChildViewsPersistence:
                 (checklist_item_id, day.isoformat(), int(is_completed), completed_at),
             )
             daily = self._daily_completion(connection, assignment_id, day)
+            if daily["is_complete"]:
+                insert_chore_award(
+                    connection,
+                    family_member_id=family_member_id,
+                    chore_token_value_snapshot=assignment["chore_token_value_snapshot"],
+                    source_type="weekly_assignment",
+                    source_id=assignment_id,
+                    chore_name=assignment["chore_name_snapshot"],
+                    completion_date=day,
+                    created_at=datetime.now(UTC),
+                )
             updated = next(
                 i for i in daily["checklist_items"] if i["id"] == checklist_item_id
             )

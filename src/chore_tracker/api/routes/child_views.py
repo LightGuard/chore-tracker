@@ -100,6 +100,7 @@ class CurrentWeeklyAssignment(BaseModel):
     chore_name: str
     chore_description: str
     chore_weight: int
+    chore_token_value: int | None
     today: date
     checklist_items: list[AssignmentChecklistItem]
     is_complete: bool
@@ -193,6 +194,7 @@ class DailyChoreClaim(BaseModel):
     chore_name: str
     chore_description: str
     chore_weight: int
+    chore_token_value: int | None
     claimed_at: datetime
     is_completed: bool = False
 
