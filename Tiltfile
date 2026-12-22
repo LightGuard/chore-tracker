@@ -1,13 +1,14 @@
 # Local development for the API and frontend. All resources run on the host;
-# no container runtime or Kubernetes cluster is required. Activate the project
-# virtual environment before `tilt up`, or set PYTHON to its interpreter.
-python = shlex.quote(os.getenv("PYTHON", "python"))
+# no container runtime or Kubernetes cluster is required. Use the project
+# virtual environment by default, or set PYTHON to another interpreter.
+python = shlex.quote(os.getenv("PYTHON", ".venv/bin/python"))
+install_backend = python + ' -m pip install -e ".[dev]"'
 
 # Install the editable backend and development dependencies once per dependency
 # change. The migration and backend resources depend on this succeeding.
 local_resource(
     "setup",
-    cmd=python + ' -m pip install -e ".[dev]"',
+    cmd=python + " -m ensurepip --upgrade && " + install_backend,
     deps=["pyproject.toml"],
     env={"CHORE_TRACKER_ENVIRONMENT": "development"},
 )
@@ -24,7 +25,7 @@ local_resource(
 
 local_resource(
     "backend",
-    cmd=python + ' -m pip install -e ".[dev]"',
+    cmd=install_backend,
     serve_cmd=python + " -m chore_tracker",
     deps=["pyproject.toml"],
     resource_deps=["setup", "migrate"],
