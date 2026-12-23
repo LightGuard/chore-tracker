@@ -29,6 +29,7 @@ const CLAIM: DailyChoreClaim = {
   chore_name: "Bathroom",
   chore_description: "Scrub the bathroom",
   chore_weight: 2,
+  chore_token_value: 0,
   claimed_at: "2026-11-25T18:04:12Z",
   is_completed: false,
 };

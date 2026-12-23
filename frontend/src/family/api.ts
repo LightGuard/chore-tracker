@@ -22,6 +22,7 @@ export type CurrentAssignment = {
   chore_name: string;
   chore_description: string;
   chore_weight: number;
+  chore_token_value: number | null;
   today: string;
   checklist_items: ChecklistItem[];
   is_complete: boolean;
@@ -77,6 +78,7 @@ export type DailyChoreClaim = {
   chore_name: string;
   chore_description: string;
   chore_weight: number;
+  chore_token_value: number | null;
   claimed_at: string;
   is_completed: boolean;
 };
@@ -84,6 +86,103 @@ export type DailyChoreClaim = {
 export type ClaimedChores = {
   claim_date: string;
   claims: DailyChoreClaim[];
+};
+
+export type TokenSummary = {
+  family_member_id: number;
+  display_name: string;
+  balance: number;
+  tokens_earned_this_week: number;
+  week_start: string;
+  week_end: string;
+};
+
+export type TokenTransactionType =
+  | "chore_award"
+  | "reward_redemption"
+  | "admin_adjustment"
+  | "redemption_refund";
+
+export type TokenTransaction = {
+  id: number;
+  family_member_id: number;
+  amount: number;
+  transaction_type: TokenTransactionType;
+  description: string;
+  activity_date: string;
+  created_at: string;
+  source_type: string | null;
+  source_id: string | null;
+  actor_administrator_id: number | null;
+  actor_administrator_email: string | null;
+  balance_after: number;
+};
+
+export type TokenTransactionPage = {
+  items: TokenTransaction[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type Reward = {
+  id: number;
+  name: string;
+  description: string;
+  token_cost: number;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type AvailableRewards = {
+  rewards: Reward[];
+};
+
+export type RedemptionStatus =
+  | "pending"
+  | "approved"
+  | "fulfilled"
+  | "rejected"
+  | "cancelled"
+  | "refunded";
+
+export type RedemptionEvent = {
+  id: number;
+  reward_redemption_id: number;
+  from_status: RedemptionStatus | null;
+  to_status: RedemptionStatus;
+  administrator_id: number | null;
+  administrator_email: string | null;
+  reason: string | null;
+  created_at: string;
+};
+
+export type RewardRedemption = {
+  id: number;
+  family_member_id: number;
+  family_member_name: string;
+  reward_id: number;
+  reward_name: string;
+  reward_description: string;
+  token_cost: number;
+  status: RedemptionStatus;
+  requested_at: string;
+  updated_at: string;
+  approved_at: string | null;
+  rejected_at: string | null;
+  fulfilled_at: string | null;
+  cancelled_at: string | null;
+  refunded_at: string | null;
+  decision_reason: string | null;
+  decision_administrator_id: number | null;
+  events: RedemptionEvent[];
+};
+
+export type RewardRedemptionPage = {
+  items: RewardRedemption[];
+  total: number;
+  limit: number;
+  offset: number;
 };
 
 export type DerivedStatsDayState = "complete" | "incomplete" | "not_recorded";
@@ -244,6 +343,74 @@ export function setClaimCompletion(args: {
     {
       method: "PUT",
       body: JSON.stringify({ is_completed: args.isCompleted }),
+    },
+  );
+}
+
+export function getTokenSummary(
+  familyMemberId: number,
+  signal?: AbortSignal,
+): Promise<TokenSummary> {
+  return apiRequest<TokenSummary>(`/family-members/${familyMemberId}/tokens`, {
+    signal,
+  });
+}
+
+export function getTokenTransactions(
+  familyMemberId: number,
+  options: {
+    limit?: number;
+    offset?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<TokenTransactionPage> {
+  const params = new URLSearchParams({
+    limit: String(options.limit ?? 50),
+    offset: String(options.offset ?? 0),
+  });
+  return apiRequest<TokenTransactionPage>(
+    `/family-members/${familyMemberId}/token-transactions?${params}`,
+    { signal: options.signal },
+  );
+}
+
+export function getAvailableRewards(
+  familyMemberId: number,
+  signal?: AbortSignal,
+): Promise<AvailableRewards> {
+  return apiRequest<AvailableRewards>(
+    `/family-members/${familyMemberId}/available-rewards`,
+    { signal },
+  );
+}
+
+export function getRewardRedemptions(
+  familyMemberId: number,
+  options: {
+    limit?: number;
+    offset?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<RewardRedemptionPage> {
+  const params = new URLSearchParams({
+    limit: String(options.limit ?? 50),
+    offset: String(options.offset ?? 0),
+  });
+  return apiRequest<RewardRedemptionPage>(
+    `/family-members/${familyMemberId}/reward-redemptions?${params}`,
+    { signal: options.signal },
+  );
+}
+
+export function requestReward(args: {
+  familyMemberId: number;
+  rewardId: number;
+}): Promise<RewardRedemption> {
+  return apiRequest<RewardRedemption>(
+    `/family-members/${args.familyMemberId}/reward-redemptions`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reward_id: args.rewardId }),
     },
   );
 }

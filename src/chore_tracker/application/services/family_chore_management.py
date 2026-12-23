@@ -16,6 +16,9 @@ DEFAULT_CHORE_WEIGHT = 1
 MINIMUM_AGE_MIN = 0
 MINIMUM_AGE_MAX = 120
 CLEARABLE_FIELDS = frozenset({"minimum_age", "date_of_birth"})
+CHORE_TOKEN_VALUE_MIN = 0
+CHORE_TOKEN_VALUE_MAX = 2**63 - 1
+DEFAULT_CHORE_TOKEN_VALUE = 0
 
 
 class ManagementError(Exception):
@@ -43,6 +46,7 @@ class ManagementPersistence(Protocol):
         weight: int,
         classification: str,
         minimum_age: int | None,
+        token_value: int,
     ) -> dict[str, Any]: ...
     def get_chore(self, chore_id: int) -> dict[str, Any] | None: ...
     def update_chore(
@@ -88,6 +92,19 @@ class FamilyChoreManagementService:
                 "invalid_weight",
                 f"Weight must be a whole number between {CHORE_WEIGHT_MIN} "
                 f"and {CHORE_WEIGHT_MAX}",
+            )
+        return value
+
+    @staticmethod
+    def _token_value(value: Any) -> int:
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int)
+            or not CHORE_TOKEN_VALUE_MIN <= value <= CHORE_TOKEN_VALUE_MAX
+        ):
+            raise ManagementError(
+                "invalid_token_value",
+                "Token value must be a whole number that is 0 or more",
             )
         return value
 
@@ -196,12 +213,14 @@ class FamilyChoreManagementService:
         description: str,
         is_active: bool,
         weight: int = DEFAULT_CHORE_WEIGHT,
+        token_value: int = DEFAULT_CHORE_TOKEN_VALUE,
         *,
         classification: str,
         minimum_age: int | None = None,
     ) -> dict[str, Any]:
         cleaned_name = self._clean(name, "Name", 200)
         validated_weight = self._weight(weight)
+        validated_token_value = self._token_value(token_value)
         validated_classification = self._classification(classification)
         validated_minimum_age = (
             None if minimum_age is None else self._minimum_age(minimum_age)
@@ -217,6 +236,7 @@ class FamilyChoreManagementService:
             validated_weight,
             validated_classification,
             validated_minimum_age,
+            validated_token_value,
         )
 
     def get_chore(self, chore_id: int) -> dict[str, Any]:
@@ -235,6 +255,8 @@ class FamilyChoreManagementService:
             changes["weight"] = self._weight(changes["weight"])
         if "minimum_age" in changes and changes["minimum_age"] is not None:
             changes["minimum_age"] = self._minimum_age(changes["minimum_age"])
+        if "token_value" in changes:
+            changes["token_value"] = self._token_value(changes["token_value"])
         if "classification" in changes:
             changes["classification"] = self._classification(changes["classification"])
         chore = self._persistence.update_chore(chore_id, changes)

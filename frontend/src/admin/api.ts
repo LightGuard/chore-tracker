@@ -22,6 +22,7 @@ export type ManagedChore = {
   name: string;
   description: string;
   weight: number;
+  token_value: number;
   is_active: boolean;
   classification: ChoreClassification | null;
   minimum_age: number | null;
@@ -32,8 +33,8 @@ export function isUnauthorized(reason: unknown): boolean {
   return reason instanceof ApiError && reason.status === 401;
 }
 
-export function listFamilyMembers(): Promise<FamilyMember[]> {
-  return apiRequest<FamilyMember[]>("/family-members");
+export function listFamilyMembers(signal?: AbortSignal): Promise<FamilyMember[]> {
+  return apiRequest<FamilyMember[]>("/family-members", { signal });
 }
 
 export function createFamilyMember(args: {
@@ -75,6 +76,7 @@ export function createChore(args: {
   name: string;
   description: string;
   weight: number;
+  tokenValue: number;
   classification: ChoreClassification;
   minimumAge?: number | null;
 }): Promise<ManagedChore> {
@@ -84,6 +86,7 @@ export function createChore(args: {
       name: args.name,
       description: args.description,
       weight: args.weight,
+      token_value: args.tokenValue,
       classification: args.classification,
       ...(args.minimumAge !== undefined
         ? { minimum_age: args.minimumAge }
@@ -98,6 +101,7 @@ export function updateChore(
     name?: string;
     description?: string;
     weight?: number;
+    token_value?: number;
     is_active?: boolean;
     classification?: ChoreClassification;
     minimum_age?: number | null;
@@ -258,5 +262,266 @@ export function getReport(
   return apiRequest<WeeklyReportDetail>(
     `/reports/${encodeURIComponent(weekStart)}?${params}`,
     { signal: options.signal },
+  );
+}
+
+export type TokenTransactionType =
+  | "chore_award"
+  | "reward_redemption"
+  | "admin_adjustment"
+  | "redemption_refund";
+
+export type AdminTokenTransaction = {
+  id: number;
+  family_member_id: number;
+  amount: number;
+  transaction_type: TokenTransactionType;
+  description: string;
+  activity_date: string;
+  created_at: string;
+  source_type: string | null;
+  source_id: string | null;
+  actor_administrator_id: number | null;
+  actor_administrator_email: string | null;
+  balance_after: number;
+};
+
+export type AdminTokenTransactionPage = {
+  items: AdminTokenTransaction[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type TokenBalance = {
+  family_member_id: number;
+  display_name: string;
+  balance: number;
+};
+
+export type AdminReward = {
+  id: number;
+  name: string;
+  description: string;
+  token_cost: number;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type AdminRedemptionStatus =
+  | "pending"
+  | "approved"
+  | "fulfilled"
+  | "rejected"
+  | "cancelled"
+  | "refunded";
+
+export type AdminRedemptionEvent = {
+  id: number;
+  reward_redemption_id: number;
+  from_status: AdminRedemptionStatus | null;
+  to_status: AdminRedemptionStatus;
+  administrator_id: number | null;
+  administrator_email: string | null;
+  reason: string | null;
+  created_at: string;
+};
+
+export type AdminRewardRedemption = {
+  id: number;
+  family_member_id: number;
+  family_member_name: string;
+  reward_id: number;
+  reward_name: string;
+  reward_description: string;
+  token_cost: number;
+  status: AdminRedemptionStatus;
+  requested_at: string;
+  updated_at: string;
+  approved_at: string | null;
+  rejected_at: string | null;
+  fulfilled_at: string | null;
+  cancelled_at: string | null;
+  refunded_at: string | null;
+  decision_reason: string | null;
+  decision_administrator_id: number | null;
+  events: AdminRedemptionEvent[];
+};
+
+export type AdminRewardRedemptionPage = {
+  items: AdminRewardRedemption[];
+  total: number;
+  limit: number;
+  offset: number;
+};
+
+export type TokenAdjustmentResult = {
+  transaction: AdminTokenTransaction;
+  previous_balance: number;
+  new_balance: number;
+  reason: string;
+};
+
+export function listTokenBalances(
+  signal?: AbortSignal,
+): Promise<TokenBalance[]> {
+  return apiRequest<TokenBalance[]>("/token-balances", { signal });
+}
+
+export function listTokenTransactions(
+  filters: {
+    familyMemberId?: number;
+    startDate?: string;
+    endDate?: string;
+    transactionType?: TokenTransactionType;
+    limit?: number;
+    offset?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<AdminTokenTransactionPage> {
+  const params = new URLSearchParams({
+    limit: String(filters.limit ?? 50),
+    offset: String(filters.offset ?? 0),
+  });
+  if (filters.familyMemberId !== undefined) {
+    params.set("family_member_id", String(filters.familyMemberId));
+  }
+  if (filters.startDate) params.set("start_date", filters.startDate);
+  if (filters.endDate) params.set("end_date", filters.endDate);
+  if (filters.transactionType) {
+    params.set("transaction_type", filters.transactionType);
+  }
+  return apiRequest<AdminTokenTransactionPage>(
+    `/token-transactions?${params}`,
+    { signal: filters.signal },
+  );
+}
+
+export function listRewards(signal?: AbortSignal): Promise<AdminReward[]> {
+  return apiRequest<AdminReward[]>("/rewards", { signal });
+}
+
+export function createReward(args: {
+  name: string;
+  description: string;
+  tokenCost: number;
+  isActive: boolean;
+}): Promise<AdminReward> {
+  return apiRequest<AdminReward>("/rewards", {
+    method: "POST",
+    body: JSON.stringify({
+      name: args.name,
+      description: args.description,
+      token_cost: args.tokenCost,
+      is_active: args.isActive,
+    }),
+  });
+}
+
+export function updateReward(
+  rewardId: number,
+  changes: {
+    name?: string;
+    description?: string;
+    token_cost?: number;
+    is_active?: boolean;
+  },
+): Promise<AdminReward> {
+  return apiRequest<AdminReward>(`/rewards/${rewardId}`, {
+    method: "PATCH",
+    body: JSON.stringify(changes),
+  });
+}
+
+export function reorderRewards(
+  orderedRewardIds: number[],
+): Promise<AdminReward[]> {
+  return apiRequest<AdminReward[]>("/rewards/order", {
+    method: "PUT",
+    body: JSON.stringify({ ordered_reward_ids: orderedRewardIds }),
+  });
+}
+
+export function createTokenAdjustment(args: {
+  familyMemberId: number;
+  amount: number;
+  reason: string;
+}): Promise<TokenAdjustmentResult> {
+  return apiRequest<TokenAdjustmentResult>("/token-adjustments", {
+    method: "POST",
+    body: JSON.stringify({
+      family_member_id: args.familyMemberId,
+      amount: args.amount,
+      reason: args.reason,
+    }),
+  });
+}
+
+export function listRewardRedemptions(
+  filters: {
+    familyMemberId?: number;
+    status?: AdminRedemptionStatus;
+    limit?: number;
+    offset?: number;
+    signal?: AbortSignal;
+  } = {},
+): Promise<AdminRewardRedemptionPage> {
+  const params = new URLSearchParams({
+    limit: String(filters.limit ?? 50),
+    offset: String(filters.offset ?? 0),
+  });
+  if (filters.familyMemberId !== undefined) {
+    params.set("family_member_id", String(filters.familyMemberId));
+  }
+  if (filters.status) params.set("status", filters.status);
+  return apiRequest<AdminRewardRedemptionPage>(
+    `/reward-redemptions?${params}`,
+    { signal: filters.signal },
+  );
+}
+
+export function approveRewardRedemption(
+  redemptionId: number,
+): Promise<AdminRewardRedemption> {
+  return apiRequest<AdminRewardRedemption>(
+    `/reward-redemptions/${redemptionId}/approval`,
+    { method: "POST" },
+  );
+}
+
+export function rejectRewardRedemption(
+  redemptionId: number,
+  reason: string,
+): Promise<AdminRewardRedemption> {
+  return apiRequest<AdminRewardRedemption>(
+    `/reward-redemptions/${redemptionId}/rejection`,
+    { method: "POST", body: JSON.stringify({ reason }) },
+  );
+}
+
+export function fulfillRewardRedemption(
+  redemptionId: number,
+): Promise<AdminRewardRedemption> {
+  return apiRequest<AdminRewardRedemption>(
+    `/reward-redemptions/${redemptionId}/fulfillment`,
+    { method: "POST" },
+  );
+}
+
+export function cancelRewardRedemption(
+  redemptionId: number,
+): Promise<AdminRewardRedemption> {
+  return apiRequest<AdminRewardRedemption>(
+    `/reward-redemptions/${redemptionId}/cancellation`,
+    { method: "POST" },
+  );
+}
+
+export function refundRewardRedemption(
+  redemptionId: number,
+): Promise<AdminRewardRedemption> {
+  return apiRequest<AdminRewardRedemption>(
+    `/reward-redemptions/${redemptionId}/refund`,
+    { method: "POST" },
   );
 }

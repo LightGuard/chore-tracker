@@ -143,6 +143,7 @@ def test_current_assignment_returns_snapshots_in_order_and_today_completion(
         "chore_name": "Kitchen snapshot",
         "chore_description": "Snapshot description",
         "chore_weight": 1,
+        "chore_token_value": None,
         "today": "2026-11-12",
         "checklist_items": [
             {

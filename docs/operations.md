@@ -10,7 +10,7 @@ the deployment contracts that keep history safe. For installation, see
 | Audience | Entry point | Authentication |
 | --- | --- | --- |
 | Children and family | `/` | None; profile selection under the household trust model |
-| Administrators | `/admin`, `/admin/reports` | Passkey session |
+| Administrators | `/admin`, `/admin/tokens`, `/admin/reports` | Passkey session |
 | Monitoring | `/health/live`, `/health/ready` | None |
 
 The child-facing side is intentionally unauthenticated. Anyone who can reach
@@ -170,6 +170,17 @@ assigned. Chores created before classifications existed show as
 **Unclassified**, and an unclassified chore is skipped until an administrator
 classifies it. Unclassified is not treated as Primary.
 
+Every chore also carries an integer **Token value**, defaulting to `0`, edited
+with the per-chore **Token value** field or **New chore token value** on create.
+`0` earns no tokens and means ordinary family responsibility; use a positive
+whole number when completing that chore should earn family points. The token
+value is copied into the immutable weekly assignment or one-day claim snapshot at
+creation. Changing it affects later generated weeks and new claims, never
+existing snapshots, so **0 earns no tokens; existing assignments keep their saved
+value**. Assignments and claims that predate tokens keep a `NULL` snapshot and
+never earn automatic tokens. Token values are independent of chore weight, Quest
+XP, Sticker Club counts, and weekly report reward flags.
+
 The rotation uses only active Primary chores and active checklist items. To
 retire a chore, deactivate it. An active chore must be deactivated before its
 last active checklist item can be deactivated or removed. Deletion of a catalog
@@ -219,6 +230,87 @@ assignments and still creates the report for the preceding week.
 Children choose a theme from the family flow; the choice is saved per profile.
 Administrators choose a signed-in theme from the header. Theme preferences are
 presentation-only and can be changed at any time. See [Themes](themes.md).
+
+## Tokens and rewards
+
+Tokens are a household-local integer economy for family rewards. They are
+family points, never money or account value, and never convert to Quest XP,
+levels, or Sticker Club stickers. Token activity dates are household-local dates
+in `CHORE_TRACKER_REPORT_TIMEZONE` (the completion date for chore awards and the
+local creation date for other entries), while ledger `created_at` timestamps are
+UTC. "Tokens earned this week" counts only positive `chore_award` entries whose
+activity date is in the current local Monday-Sunday week; adjustments, charges,
+and refunds do not count as earnings. Token rewards are distinct from the
+weekly-report reward flag described under [Record a report reward](#record-a-report-reward).
+
+### Configure the reward catalog
+
+1. Sign in and open **Tokens & rewards** (`/admin/tokens`).
+2. In **Reward catalog**, enter a reward name, optional description, positive
+   whole-number token cost, and whether it is active.
+3. Use **Save reward**, **Activate/Deactivate reward**, and **Move up/Move down**
+   to maintain the catalog. The child Rewards view lists only active rewards in
+   saved order.
+4. Editing or deactivating a reward never rewrites an existing request: request
+   snapshots keep their original name, description, and cost. An already-pending
+   request may still be approved after the reward is deactivated. There is no
+   reward delete operation.
+
+### Automatic chore awards
+
+- Completing a required checklist item to the existing daily completion rule
+  inserts one chore award for that child, assignment (or claim), and local
+  completion date. Optional items never block completion; an all-optional
+  checklist qualifies only when a completion write occurs, and a zero-item
+  checklist never qualifies.
+- Completing a claim or a takeover marks the claim's snapshotted token value as
+  an award for the claimant. The originally assigned child receives no award
+  after a takeover and their checklist writes for that chore/day are rejected.
+- Zero or `NULL` snapshots, and old assignments/claims from before tokens
+  existed, never create automatic awards. Once an award is written, unchecking,
+  rechecking, retrying, or a takeover never deletes or duplicates it; only a
+  reasoned administrator adjustment can correct a balance.
+
+### Child reward requests and administrator resolution
+
+1. On the child Rewards view, a child can request an active reward only when
+   their current balance covers its cost. Requesting does not deduct or reserve
+   tokens; it creates a pending request with an initial audit event. A child can
+   have at most one pending request for the same reward; resolved requests do
+   not block a new one.
+2. In **Reward requests** on `/admin/tokens`, review pending requests:
+   - **Approve** rechecks current affordability and charges the snapshotted cost
+     once, atomically.
+   - **Reject** requires a trimmed explanation and never charges tokens.
+   - **Fulfill** marks an approved request fulfilled without charging again.
+   - **Cancel and refund** cancels an approved request and appends one
+     compensating refund.
+   - **Refund** refunds a fulfilled request once.
+3. Repeating the current-state action returns the current record without
+   another charge, refund, or event. Other stale transitions show a conflict
+   error and refresh current state; they never imply success or mutate the
+   ledger. There is no child-cancellation endpoint.
+4. Deactivated children keep all ledger and redemption history, cannot start new
+   child actions or receive automatic awards, and administrators may still
+   resolve a request that was already pending when the child was deactivated.
+
+### Correct balances with reasoned adjustments
+
+1. Open **Manual token adjustment** on `/admin/tokens`.
+2. Choose an active child, choose **Add tokens** or **Deduct tokens**, enter a
+   positive whole number, and provide a required reason.
+3. Select **Review adjustment** to open the confirmation dialog, which names the
+   child, signed amount, and reason. Nothing is sent before you confirm.
+4. Confirm to append one `admin_adjustment` ledger row with the acting
+   administrator and local activity date. The response shows the previous and
+   new balances. A deduction that would make the balance negative is rejected
+   with a conflict and inserts no ledger row.
+5. **Correction procedure:** ledger entries are append-only and cannot be edited
+   or deleted, and automatic awards are never reversed. To correct a mistaken
+   award or balance, append a new reasoned adjustment (or use the appropriate
+   redemption refund transition). Do not edit or delete rows in
+   `token_transactions`, `rewards`, `reward_redemptions`, or
+   `reward_redemption_events` directly.
 
 ## Weekly cycle and reports
 
@@ -459,6 +551,18 @@ unclassified. After the upgrade, open **Family & chores** and set the
 rotation and cannot be claimed, so a catalog that has not been classified
 produces empty or partial weeks until it is.
 
+### After the token economy upgrade
+
+The token economy migration adds live `chores.token_value` defaulting to `0` and
+nullable token snapshots to weekly assignments, one-day claims, and the new
+ledger/reward/redemption tables without rewriting history. Existing live chores
+earn no tokens until an administrator sets positive token values, and existing
+assignments or claims keep `NULL` snapshots so they are permanently ineligible
+for automatic awards. After upgrading, review the catalog at `/admin`, set token
+values as needed, and create rewards at `/admin/tokens`. No historical rows are
+backfilled, no ledger entries are generated by migration, and old assignments
+keep their saved snapshots.
+
 ### Host process
 
 ```bash
@@ -560,12 +664,14 @@ messages.
 
 The SQLite database contains the entire application state:
 
-- family and chore catalog;
+- family and chore catalog, including live chore token values;
 - administrator records and passkey metadata (not private keys);
-- the rotation anchor and weekly assignments;
+- the rotation anchor and weekly assignments, including nullable token snapshots;
 - checklist snapshots and daily completion history;
 - immutable weekly reports and day snapshots;
 - append-only weekly report reward records;
+- the token ledger, reward catalog, reward redemption projections, and ordered
+  redemption audit events;
 - the durable rollover checkpoint.
 
 Back it up before every upgrade or risky operation. Full procedures, including
@@ -594,11 +700,18 @@ the tested verification script, are in
   administrator as a recovery path. Lost invitations and lost passkeys require a
   backup restore or operator intervention.
 - **Immutable history.** Assignments, their checklist snapshots, completions,
-  reports, and report reward records cannot be edited or deleted through the
-  application. This is a deliberate auditability property; recovery is retry-
-  and backup-based.
+  reports, report reward records, token ledger rows, and redemption audit events
+  cannot be edited or deleted through the application. This is a deliberate
+  auditability property; recovery is retry- and backup-based, and token
+  correction is append-only through reasoned adjustments or redemption refunds.
 - **Reward marking cannot be undone.** Recording a report reward is append-only;
-  the database blocks updates and deletes, and there is no unmark flow.
+  the database blocks updates and deletes, and there is no unmark flow. Report
+  reward flags are separate from the token economy.
+- **Tokens are family points only.** The token economy has no real-money value,
+  no external purchases, no child accounts, no reward-reservation holds, no
+  child-cancellation endpoint, and no conversion to Quest XP, levels, or Sticker
+  Club stickers. The ledger is inert without administrator configuration of
+  chore token values and rewards.
 - **No email-based account recovery, no multi-family tenancy, no child
   identities.** These are out of scope for the MVP.
 - **Themes are presentation only.** XP, levels, streaks, stickers, standings,
@@ -621,6 +734,10 @@ the tested verification script, are in
 | A chore never appears in the rotation or in the claim list | It is inactive, or it is not classified as Primary. Unclassified chores are skipped until an administrator classifies them |
 | Backend log says "Email delivery is disabled" | Intentional when no email settings are configured. Set the SMTP host and sender to enable email, or leave it disabled |
 | Backend exits with an SMTP configuration error | Set the named `CHORE_TRACKER_*` variables, or remove the SMTP settings to run without email |
+| A chore never earns tokens | Its live **Token value** is 0, or the assignment/claim snapshot predates tokens (`NULL`). Set a positive token value and generate a later week or create a new claim |
+| A reward request fails with 409 | Check whether the child is inactive, the reward is inactive, the child already has a pending request for that reward, or the current balance is below the cost |
+| A redemption transition says it cannot change status | The request changed since the page loaded. The queue refreshes; take the action allowed for its current status. Repeating the current-state action is a safe no-op |
+| A token balance seems wrong | Inspect immutable ledger history and append a reasoned adjustment if needed. Never edit `token_transactions` rows |
 | Rollover keeps failing | Check readiness and logs; preserve the database and retry after the five-minute backoff. Restore only if the database is damaged |
 | Database disk full | Free space on the volume, verify a recent backup, and restart after space is available |
 | Report history is empty after restoring a backup | The backup predates the report; restore a later backup or accept the data loss point |

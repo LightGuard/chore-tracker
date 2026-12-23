@@ -89,6 +89,18 @@ function installFetch(themeId: string, path: string) {
       }
       if (url.endsWith("/reports")) return jsonResponse([]);
       if (url.includes("/reports/2026-11-16")) return jsonResponse(report);
+      if (url.endsWith("/token-balances") || url.endsWith("/rewards")) {
+        return jsonResponse([]);
+      }
+      if (url.includes("/token-transactions")) {
+        return jsonResponse({ items: [], total: 0, limit: 25, offset: 0 });
+      }
+      if (
+        url.includes("/reward-redemptions") &&
+        !url.match(/\/reward-redemptions\/\d+/)
+      ) {
+        return jsonResponse({ items: [], total: 0, limit: 25, offset: 0 });
+      }
       return jsonResponse({ detail: `Not found: ${path}` }, 404);
     }),
   );
@@ -203,5 +215,35 @@ describe.each(THEMES)("administrator $name layout", (theme) => {
       theme.id,
     );
     expect(container.querySelector("#report-detail")).toBeInTheDocument();
+  });
+
+  it("wraps the tokens workspace in the selected theme", async () => {
+    installFetch(theme.id, "/admin/tokens");
+    const { container } = renderAdmin("/admin/tokens");
+
+    await screen.findByRole("heading", {
+      name: "Signed in as first@example.test",
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Household token economy" }),
+    ).toBeInTheDocument();
+
+    expect(container.querySelector(".theme-scope")).toHaveAttribute(
+      "data-theme",
+      theme.id,
+    );
+    const workspace = container.querySelector(".admin-workspace");
+    expect(workspace).toHaveAttribute("data-admin-theme", theme.id);
+    expect(workspace).toHaveAttribute("data-admin-section", "tokens");
+    expect(screen.getByRole("link", { name: "Tokens & rewards" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(container.querySelector("#token-ledger")).toBeInTheDocument();
+    expect(container.querySelector("#reward-catalog")).toBeInTheDocument();
+    expect(
+      container.querySelector("#reward-redemptions"),
+    ).toBeInTheDocument();
+    expect(container.querySelector("#token-adjustments")).toBeInTheDocument();
   });
 });

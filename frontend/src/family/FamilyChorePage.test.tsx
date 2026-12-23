@@ -83,6 +83,7 @@ function assignment(overrides: Partial<CurrentAssignment> = {}): CurrentAssignme
     chore_name: "Kitchen",
     chore_description: "Wipe and sweep after dinner.",
     chore_weight: 1,
+    chore_token_value: 0,
     today: "2026-11-18",
     checklist_items: [
       { id: 11, label: "Wipe counters", position: 0, is_required: true, is_completed: false },
@@ -716,5 +717,201 @@ describe("family chore page", () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText("3 stickers this week")).toBeNull();
     expect(screen.getByText("STICKER THIS WEEK")).toBeInTheDocument();
+  });
+});
+
+function tokenSummary(memberId: number, displayName: string, balance = 6) {
+  return {
+    family_member_id: memberId,
+    display_name: displayName,
+    balance,
+    tokens_earned_this_week: 4,
+    week_start: "2026-11-16",
+    week_end: "2026-11-22",
+  };
+}
+
+describe("family tokens and rewards view", () => {
+  it("shows the view switch only after selecting a child and resets to Chores when switching children", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url.endsWith("/themes")) return jsonResponse([...THEMES, STICKER_THEME]);
+      if (url.endsWith("/family-members/active")) return jsonResponse(MEMBERS);
+      if (url.endsWith("/family-members/1/current-assignment")) {
+        return jsonResponse(assignment());
+      }
+      if (url.endsWith("/family-members/2/current-assignment")) {
+        return jsonResponse(assignment({ family_member_id: 2 }));
+      }
+      if (url.endsWith("/family-members/1/tokens")) {
+        return jsonResponse(tokenSummary(1, "Alex"));
+      }
+      if (url.endsWith("/family-members/1/available-rewards")) {
+        return jsonResponse({
+          rewards: [
+            {
+              id: 1,
+              name: "Movie night",
+              description: "Pick a film.",
+              token_cost: 5,
+              is_active: true,
+              sort_order: 0,
+            },
+          ],
+        });
+      }
+      if (url.includes("/family-members/1/reward-redemptions") && method === "GET") {
+        return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
+      }
+      if (url.includes("/family-members/1/token-transactions")) {
+        return jsonResponse({ items: [], total: 0, limit: 20, offset: 0 });
+      }
+      if (url.endsWith("/available-chores")) {
+        return jsonResponse({ claim_date: "2026-11-18", chores: [] });
+      }
+      if (url.endsWith("/claimed-chores") && method === "GET") {
+        return jsonResponse({ claim_date: "2026-11-18", claims: [] });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <Reshaped theme="slate">
+        <FamilyChorePage />
+      </Reshaped>,
+    );
+
+    expect(
+      screen.queryByRole("group", { name: "Choose chores or rewards" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+    await screen.findByRole("heading", { name: "Kitchen" });
+    const switcher = screen.getByRole("group", {
+      name: "Choose chores or rewards",
+    });
+    const choresButton = within(switcher).getByRole("button", { name: "Chores" });
+    const rewardsButton = within(switcher).getByRole("button", { name: "Rewards" });
+    expect(choresButton).toHaveAttribute("aria-pressed", "true");
+    expect(rewardsButton).toHaveAttribute("aria-pressed", "false");
+
+    fireEvent.click(rewardsButton);
+    expect(
+      await screen.findByRole("heading", {
+        name: "Tokens & rewards for Alex",
+      }),
+    ).toBeInTheDocument();
+    expect(rewardsButton).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("6 tokens")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Kitchen" })).not.toBeInTheDocument();
+
+    fireEvent.click(choresButton);
+    expect(
+      await screen.findByRole("heading", { name: "Kitchen" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Tokens & rewards for Alex" }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(rewardsButton);
+    await screen.findByRole("heading", { name: "Tokens & rewards for Alex" });
+    fireEvent.click(screen.getByRole("button", { name: "Switch child" }));
+    fireEvent.click(screen.getByRole("button", { name: /Sam/ }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Kitchen" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: "Tokens & rewards for Alex" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Chores" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => String(url).endsWith("/family-members/2/tokens"),
+      ),
+    ).toBe(false);
+  });
+
+  it("renders the Rewards view with all three themes", async () => {
+    const allThemes = [...THEMES, STICKER_THEME, {
+      id: "quest",
+      name: "Quest",
+      preview_image: "/theme-previews/quest.png",
+    }];
+    for (const themeId of ["homestead", "quest", "sticker-club-v2"]) {
+      window.localStorage.clear();
+      const members = [
+        { id: 1, display_name: "Alex", theme_id: themeId },
+        { id: 2, display_name: "Sam", theme_id: themeId },
+      ];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          const method = (init?.method ?? "GET").toUpperCase();
+          if (url.endsWith("/themes")) return jsonResponse(allThemes);
+          if (url.endsWith("/family-members/active")) return jsonResponse(members);
+          if (url.endsWith("/family-members/1/current-assignment")) {
+            return jsonResponse(assignment());
+          }
+          if (url.endsWith("/family-members/1/tokens")) {
+            return jsonResponse(tokenSummary(1, "Alex", 6));
+          }
+          if (url.endsWith("/family-members/1/available-rewards")) {
+            return jsonResponse({ rewards: [] });
+          }
+          if (
+            url.includes("/family-members/1/reward-redemptions") &&
+            method === "GET"
+          ) {
+            return jsonResponse({ items: [], total: 0, limit: 50, offset: 0 });
+          }
+          if (url.includes("/family-members/1/token-transactions")) {
+            return jsonResponse({ items: [], total: 0, limit: 20, offset: 0 });
+          }
+          if (url.endsWith("/available-chores")) {
+            return jsonResponse({ claim_date: "2026-11-18", chores: [] });
+          }
+          if (url.endsWith("/claimed-chores")) {
+            return jsonResponse({ claim_date: "2026-11-18", claims: [] });
+          }
+          if (url.endsWith("/derived-stats")) {
+            return jsonResponse(derivedStats(1, 0));
+          }
+          return jsonResponse({ detail: "Not found" }, 404);
+        }),
+      );
+
+      const { container, unmount } = render(
+        <Reshaped theme="slate">
+          <FamilyChorePage />
+        </Reshaped>,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+      await screen.findByRole("heading", { name: "Kitchen" });
+      fireEvent.click(screen.getByRole("button", { name: "Rewards" }));
+      expect(
+        await screen.findByRole("heading", {
+          name: "Tokens & rewards for Alex",
+        }),
+      ).toBeInTheDocument();
+      expect(container.querySelector(".theme-scope")).toHaveAttribute(
+        "data-theme",
+        themeId,
+      );
+      expect(
+        screen.getByRole("heading", { name: "Tokens & rewards for Alex" }),
+      ).toBeInTheDocument();
+      expect(window.localStorage.getItem("chore-tracker.theme.child.1")).toBe(
+        themeId,
+      );
+      unmount();
+      cleanup();
+    }
   });
 });

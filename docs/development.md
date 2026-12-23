@@ -152,15 +152,17 @@ The [Tiltfile](../Tiltfile) runs four host resources in dependency order:
 No container runtime, Kubernetes cluster, or `DOCKER_HOST` setting is required,
 because all resources use Tilt's local-process resources.
 
+The [Tiltfile](../Tiltfile) uses `.venv/bin/python` by default for dependency
+installation, migrations, and the API process. Its `setup` resource runs
+`ensurepip` first, so virtual environments created without pip also work.
+
 ```bash
-source .venv/bin/activate
-# On Windows PowerShell: .venv\Scripts\Activate.ps1
 tilt up
 ```
 
-If you prefer not to activate the environment, set `PYTHON` to the project
-interpreter before running Tilt; the Tiltfile uses it for dependency
-installation, migrations, and the API process.
+Set `PYTHON` to another project interpreter if needed. On Windows PowerShell,
+set it to the virtual environment's `Scripts\python.exe` path before starting
+Tilt.
 
 Tilt exposes the API at `http://127.0.0.1:8000` and the frontend at
 `http://localhost:5173`. Uvicorn reloads files under `src/` (not the frontend

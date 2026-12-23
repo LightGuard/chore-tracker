@@ -7,6 +7,7 @@ type AdminLayoutProps = {
   administratorEmail: string;
   busy: boolean;
   reportsView: boolean;
+  tokensView: boolean;
   onLogout: () => Promise<void>;
   children: ReactNode;
 };
@@ -16,6 +17,7 @@ export function AdminLayout({
   administratorEmail,
   busy,
   reportsView,
+  tokensView,
   onLogout,
   children,
 }: AdminLayoutProps) {
@@ -28,7 +30,9 @@ export function AdminLayout({
       <div
         className="admin-workspace"
         data-admin-theme={themeId}
-        data-admin-section={reportsView ? "reports" : "family"}
+        data-admin-section={
+          tokensView ? "tokens" : reportsView ? "reports" : "family"
+        }
       >
         <aside className="admin-side-nav" aria-label="Administration">
           <div className="admin-nav-kicker">Administration</div>
@@ -48,6 +52,15 @@ export function AdminLayout({
               <small aria-hidden="true">
                 Profiles, catalog, checklist order
               </small>
+            </NavLink>
+            <NavLink
+              to="/admin/tokens"
+              className={({ isActive }) =>
+                `admin-nav-link${isActive ? " active" : ""}`
+              }
+            >
+              <span>Tokens &amp; rewards</span>
+              <small aria-hidden="true">Reward catalog, requests, ledger</small>
             </NavLink>
             <NavLink
               to="/admin/reports"

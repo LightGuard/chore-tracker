@@ -4125,3 +4125,346 @@ body[data-theme="sticker-club-v2"] {
 .chore-claim-dialog p {
   margin: 0;
 }
+
+
+/* Token economy: child rewards view and admin workspace */
+.family-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0.5rem;
+}
+
+.family-view-button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.55rem 1.2rem;
+  border: 1px solid var(--rs-color-border-neutral, #dcd0ba);
+  border-radius: 999px;
+  background: var(--rs-color-background-elevation-raised, #fff);
+  color: var(--rs-color-foreground-neutral, inherit);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.family-view-button:hover,
+.family-view-button:focus-visible {
+  border-color: var(--rs-color-border-primary, #b9552f);
+}
+
+.family-view-button.active {
+  background: var(--rs-color-background-primary, #b9552f);
+  border-color: var(--rs-color-background-primary, #b9552f);
+  color: var(--rs-color-on-background-primary, #fff);
+}
+
+.token-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.token-panel button,
+.admin-token-workspace button {
+  min-height: 44px;
+}
+
+.token-balance-card {
+  border: 1px solid var(--rs-color-border-neutral, #dcd0ba);
+}
+
+.token-balance-figure {
+  font-size: clamp(1.9rem, 5vw, 3rem);
+  line-height: 1.1;
+  margin: 0;
+}
+
+.token-reward-list,
+.token-request-list,
+.token-history-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.token-reward-row,
+.token-request-row,
+.token-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border: 1px solid var(--rs-color-border-neutral-faded, #e7ddca);
+  border-radius: var(--rs-radius-medium, 8px);
+  background: var(--rs-color-background-elevation-raised, #fff);
+}
+
+.token-reward-copy,
+.token-request-copy,
+.token-history-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: min(100%, 12rem);
+  flex: 1 1 14rem;
+}
+
+.token-reward-row button {
+  flex: 0 0 auto;
+}
+
+.token-affordability-note {
+  color: var(--rs-color-foreground-warning, #8f5a1f);
+  font-weight: 700;
+}
+
+.token-amount-positive {
+  color: var(--rs-color-foreground-positive, #67724b);
+  font-weight: 700;
+}
+
+.token-amount-negative {
+  color: var(--rs-color-foreground-critical, #9e3f2c);
+  font-weight: 700;
+}
+
+.token-empty-state {
+  color: var(--rs-color-foreground-neutral-faded, #7c7060);
+}
+
+.theme-quest .token-balance-card {
+  border-color: var(--q-lime);
+  box-shadow: inset 0 0 0 1px var(--q-lime-dim);
+}
+
+.theme-quest .token-reward-row,
+.theme-quest .token-request-row,
+.theme-quest .token-history-row {
+  background: var(--q-panel);
+  border-color: var(--q-line);
+}
+
+.theme-sticker-club-v2 .token-balance-card {
+  border-color: var(--sc-ink, #1a1a1a);
+  box-shadow: 3px 3px 0 var(--sc-ink, #1a1a1a);
+}
+
+.theme-sticker-club-v2 .token-reward-row,
+.theme-sticker-club-v2 .token-request-row,
+.theme-sticker-club-v2 .token-history-row {
+  border-color: var(--sc-ink, #1a1a1a);
+  box-shadow: 2px 2px 0 var(--sc-ink, #1a1a1a);
+}
+
+.admin-token-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.admin-token-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.admin-token-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-field span {
+  line-height: 1.3;
+}
+
+.admin-field input,
+.admin-field select,
+.admin-field textarea {
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px solid var(--rs-color-border-neutral, #d5d0c5);
+  border-radius: var(--rs-radius-medium, 8px);
+  background: var(--rs-color-background-elevation-raised, #fff);
+  color: var(--rs-color-foreground-neutral, inherit);
+  font: inherit;
+  font-weight: 500;
+}
+
+.admin-field textarea {
+  resize: vertical;
+}
+
+.admin-field input:focus-visible,
+.admin-field select:focus-visible,
+.admin-field textarea:focus-visible,
+.admin-radio-group input:focus-visible,
+.admin-checkbox-field input:focus-visible {
+  outline: 2px solid var(--rs-color-border-primary, #b9552f);
+  outline-offset: 2px;
+}
+
+.admin-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+}
+
+.admin-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.admin-checkbox-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 700;
+}
+
+.admin-checkbox-field input {
+  width: 20px;
+  height: 20px;
+}
+
+.admin-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-radio-group legend {
+  width: 100%;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.admin-radio-group label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-radio-group input {
+  width: 20px;
+  height: 20px;
+}
+
+.admin-balance-list,
+.admin-ledger-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-balance-row,
+.admin-ledger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--rs-color-border-neutral-faded, #e7ddca);
+  border-radius: var(--rs-radius-medium, 8px);
+  background: var(--rs-color-background-elevation-raised, #fff);
+}
+
+.admin-ledger-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: min(100%, 12rem);
+  flex: 1 1 16rem;
+}
+
+.admin-reward-list,
+.admin-redemption-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-redemption-events {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.admin-redemption-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.admin-rejection-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px;
+}
+
+.admin-rejection-form .admin-field {
+  flex: 1 1 16rem;
+}
+
+.admin-empty-state {
+  color: var(--rs-color-foreground-neutral-faded, #7c7060);
+}
+
+.admin-confirm-dialog {
+  max-width: min(100%, 30rem);
+}
+
+.admin-confirm-dialog p {
+  margin: 0;
+}
+
+@media (max-width: 520px) {
+  .admin-form-grid,
+  .admin-filter-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .token-reward-row > button,
+  .token-request-row > button {
+    width: 100%;
+  }
+
+  .admin-rejection-form > button {
+    width: 100%;
+  }
+}

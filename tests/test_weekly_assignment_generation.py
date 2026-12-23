@@ -743,3 +743,69 @@ def test_generation_snapshots_chore_weight_and_keeps_prior_weeks_stable(tmp_path
         assignment.chore_weight == catalog_weights[assignment.chore_id]
         for assignment in second
     )
+
+
+def test_generation_snapshots_chore_token_value_and_preserves_old_nulls(tmp_path):
+    database_path = _database(tmp_path)
+    with connect(database_path) as connection:
+        connection.execute("UPDATE chores SET token_value = 6 WHERE name = 'Bathroom'")
+        # A pre-migration row keeps its historical NULL snapshot and is never
+        # backfilled when later weeks are generated.
+        legacy_assignment = connection.execute(
+            """INSERT INTO weekly_assignments (
+                   family_member_id, chore_id, week_start, week_end,
+                   chore_name_snapshot, chore_description_snapshot,
+                   chore_weight_snapshot, chore_token_value_snapshot
+               )
+               VALUES (2, 1, '2026-11-09', '2026-11-15', 'Kitchen',
+                       'Old week', 1, NULL)"""
+        ).lastrowid
+
+    service = _service(database_path)
+    first = service.generate(FIRST_WEEK, generated_on=FIRST_WEEK)
+
+    bathroom = next(
+        assignment
+        for assignment in first.assignments
+        if assignment.chore_name == "Bathroom"
+    )
+    assert bathroom.chore_token_value == 6
+    assert all(
+        assignment.chore_token_value == 0
+        for assignment in first.assignments
+        if assignment.chore_name != "Bathroom"
+    )
+
+    with connect(database_path) as connection:
+        connection.execute("UPDATE chores SET token_value = 9 WHERE name = 'Bathroom'")
+
+    repeated = service.generate(FIRST_WEEK, generated_on=FIRST_WEEK)
+    assert repeated.assignments == first.assignments
+
+    later = service.generate(date(2026, 11, 30), generated_on=date(2026, 11, 30))
+    later_bathroom = next(
+        assignment
+        for assignment in later.assignments
+        if assignment.chore_name == "Bathroom"
+    )
+    assert later_bathroom.chore_token_value == 9
+
+    with connect(database_path) as connection:
+        assert (
+            connection.execute("SELECT COUNT(*) FROM token_transactions").fetchone()[0]
+            == 0
+        )
+        legacy = connection.execute(
+            """SELECT chore_token_value_snapshot FROM weekly_assignments
+               WHERE id = ?""",
+            (legacy_assignment,),
+        ).fetchone()
+    assert legacy["chore_token_value_snapshot"] is None
+    with connect(database_path) as connection:
+        legacy_assignment_row = connection.execute(
+            """SELECT chore_name_snapshot, chore_token_value_snapshot
+               FROM weekly_assignments WHERE id = ?""",
+            (legacy_assignment,),
+        ).fetchone()
+    assert legacy_assignment_row["chore_name_snapshot"] == "Kitchen"
+    assert legacy_assignment_row["chore_token_value_snapshot"] is None

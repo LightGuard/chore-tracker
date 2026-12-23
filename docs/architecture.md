@@ -27,6 +27,7 @@ invariants. Operational procedures live in [Operations](operations.md).
                                    | SQLite file           |
                                    | catalog, assignments, |
                                    | completions, reports, |
+                                   | token ledger/rewards, |
                                    | administrators        |
                                    +-----------------------+
 ```
@@ -50,11 +51,13 @@ browser-facing port serves the frontend, API proxy, and health endpoints.
   before the API starts. The application never migrates on startup, and
   readiness fails until the schema head matches.
 - **History is immutable.** Assignments, their checklist snapshots, completion
-  history, one-day chore claims, weekly reports, and report reward records are
-  protected by database triggers. Catalog edits never rewrite past weeks.
+  history, one-day chore claims, weekly reports, report reward records, token
+  ledger rows, reward redemption audit events, and reward redemption snapshots
+  are protected by database triggers. Catalog edits never rewrite past weeks,
+  and ledger rows are corrected only by appending a new entry.
 - **Presentation is separate.** Themes read existing data and persist only a
   per-identity theme preference. No theme changes assignment, completion,
-  report, or authentication behavior.
+  report, authentication, token, or redemption behavior.
 
 ## Backend layers
 
@@ -81,8 +84,9 @@ React Router provides browser routes:
 
 | Route | Purpose |
 | --- | --- |
-| `/` | Child profile selection, current assignment, checklist, and completion history |
+| `/` | Child profile selection, current assignment, checklist, completion history, and the Chores / Rewards switch with token balance, reward requests, and ledger history |
 | `/admin` | First-run setup, passkey sign-in, family/chore management, administrator invitation |
+| `/admin/tokens` | Administrator-only tokens and rewards workspace: balances, ledger, reward catalog, redemption queue, and reasoned adjustments |
 | `/admin/reports` | Administrator-only report history |
 | `/admin/reports/:weekStart` | Administrator-only report detail with entry pagination |
 | `/admin/enroll#token=...` | Second-administrator passkey enrollment |
@@ -106,7 +110,10 @@ to Homestead in the frontend; the API stores and returns the raw value.
 ## Data model
 
 All timestamps are stored as UTC text. Local dates are ISO calendar dates in
-`CHORE_TRACKER_REPORT_TIMEZONE`.
+`CHORE_TRACKER_REPORT_TIMEZONE`. Token ledger rows keep both: `created_at` is the
+UTC timestamp of insertion, while `activity_date` is the household-local date
+used for reporting (the completion date for chore awards and the local creation
+date for every other transaction).
 
 ### Catalog and identity
 
@@ -118,8 +125,12 @@ All timestamps are stored as UTC text. Local dates are ISO calendar dates in
 | `authentication_challenges` | One-use registration/authentication challenges with expiry |
 | `administrator_enrollment_tokens` | One-use second-administrator invitation tokens |
 | `family_members` | Deactivatable child profiles, saved theme, and optional date of birth |
-| `chores` | Deactivatable chore catalog entries with a reward-neutral 0-10 weight, a nullable classification (`primary`, `secondary`, or `tertiary`; `NULL` means unclassified), and an optional minimum age (`NULL` means no minimum) |
+| `chores` | Deactivatable chore catalog entries with a reward-neutral 0-10 weight, a non-negative integer `token_value` (default 0), a nullable classification (`primary`, `secondary`, or `tertiary`; `NULL` means unclassified), and an optional minimum age (`NULL` means no minimum) |
 | `chore_checklist_items` | Ordered, deactivatable checklist definitions with a required/optional flag |
+| `rewards` | Mutable reward catalog entries with a non-empty name, description, positive integer token cost, active flag, and sort order |
+| `reward_redemptions` | Current child reward-request projection with immutable request snapshots (name, description, cost), lifecycle status, timestamps, decision reason, and acting administrator |
+| `reward_redemption_events` | Append-only audit events for each redemption state transition with administrator actor, optional reason, and UTC timestamp |
+| `token_transactions` | Append-only integer ledger rows for `chore_award`, `reward_redemption`, `admin_adjustment`, and `redemption_refund` entries; balances are derived only by summing `amount` |
 
 No private key material is stored. A passkey's private key stays with the
 authenticator.
@@ -147,15 +158,64 @@ See [minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
 | --- | --- |
 | `assignment_rotation_state` | The immutable rotation anchor: the first generated Monday |
 | `weekly_assignment_generations` | Which weeks have been generated and their anchor |
-| `weekly_assignments` | One immutable assignment per child and week, including chore name/description/weight snapshots |
+| `weekly_assignments` | One immutable assignment per child and week, including chore name/description/weight snapshots and a nullable `chore_token_value_snapshot` |
 | `assignment_checklist_items` | Ordered checklist label and required/optional snapshots for an assignment, optionally linked to a source catalog item |
 | `daily_checklist_completions` | One row per assignment checklist item and local calendar date |
-| `daily_chore_claims` | Immutable one-day claim records for active chores the weekly rotation left unassigned, including chore name/description/weight snapshots |
+| `daily_chore_claims` | Immutable one-day claim records for active chores the weekly rotation left unassigned, including chore name/description/weight snapshots and a nullable `chore_token_value_snapshot` |
 | `daily_chore_claim_completions` | One append/update-only row per claim holding its done state; never deleted |
 
 The assignment tables are protected against updates and deletes. The
 `source_checklist_item_id` link is informational: removing a catalog item sets
 only that link to `NULL`; the snapshot label and completion rows remain.
+
+Token snapshot columns are deliberately nullable with no default.
+Assignments and claims created before the token economy keep `NULL`, which means
+the row predates tokens and is permanently ineligible for automatic awards. New
+assignment/claim writes copy the live `chores.token_value` at that moment. Live
+chores default to `token_value = 0`; zero means ordinary family responsibility
+and never creates a ledger entry. Catalog edits after a snapshot are copied only
+into later generated weeks or new claims.
+
+### Token economy
+
+- A child's balance is **never stored**; it is `SUM(token_transactions.amount)`
+  for that child. A before-insert trigger rejects any ledger insertion that
+  would push that sum below zero, and adapters recheck affordability first to
+  return a useful domain conflict.
+- Ledger rows are immutable and cannot be deleted. Each row has a unique
+  `idempotency_key`; automatic chore awards use
+  `chore_award:{source_type}:{source_id}:{YYYY-MM-DD}`, redemption effects use
+  `reward_redemption:{redemption_id}:charge` and
+  `reward_redemption:{redemption_id}:refund`, and administrator adjustments use
+  `admin_adjustment:{uuid}`.
+- Automatic awards are evaluated only inside the existing checklist/claim
+  completion write transactions. A qualifying day follows the existing
+  `is_complete` rule (at least one checklist snapshot exists and every required
+  item is complete; optional items never block). Zero-item checklists never
+  qualify, and zero/`NULL` token snapshots insert nothing. Once written, an
+  award is never reversed or duplicated by unchecking, rechecking, a retry, or
+  a takeover; only a new administrator adjustment can correct a balance.
+- Reward name, description, and cost are snapshotted at request time. Editing or
+  deactivating the catalog reward never rewrites a request. A partial unique
+  index allows at most one `pending` request per child and reward.
+- Redemptions move through `pending -> approved -> fulfilled -> rejected`,
+  `approved -> cancelled`, and `fulfilled -> refunded`. Approval charges the
+  snapshotted cost once after rechecking current affordability; cancellation and
+  refund both use the same `:refund` key so an approved or fulfilled request can
+  never be refunded twice. Repeating the current-state operation returns the
+  current record with no new ledger row or event; other stale transitions are
+  conflicts. Projection updates and their audit event are committed in one
+  `BEGIN IMMEDIATE` transaction.
+- Deactivated children retain all ledger and redemption history but cannot start
+  child actions or receive automatic awards. Administrators may still resolve a
+  redemption that was pending when the child was deactivated.
+- Token rewards are distinct from weekly-report reward flags. Report rewards are
+  append-only audit marks on immutable report entries; they do not create token
+  transactions, and token awards/charges/refunds never modify report snapshots
+  or their reward flags.
+- Administrator adjustments require a non-zero signed integer amount and a
+  trimmed reason, and are appended as `admin_adjustment` rows with the acting
+  administrator recorded. Corrections never edit or delete earlier ledger rows.
 
 Completion rows are constrained to the assignment's Monday-Sunday week by
 database triggers. Reads do not create completion rows. A date with no saved
@@ -202,7 +262,9 @@ API.
 Reward tracking lives outside the report snapshot. A reward row is inserted at
 most once per report entry, records the timestamp and the acting administrator,
 and is protected against updates and deletes. Marking a reward never rewrites
-report data, so existing report and audit behavior stays compatible.
+report data, so existing report and audit behavior stays compatible. This
+report reward flag is an audit record only: it is not a token award, does not
+change token balances, and is never read or written by the token economy.
 
 ### Rollover state
 
@@ -254,6 +316,16 @@ These contracts are enforced in code, tests, and database triggers.
     minimum age is auto-assigned only to a child who has reached that age
     on the local generation date. One-day claims and any future explicit
     administrator assignment override are not age-gated.
+13. **Token balances are derived from an immutable ledger.** Ledger rows and
+    redemption audit events are append-only, deletions are rejected, and the
+    database backstop prevents negative balances. Automatic awards are
+    idempotent per source row and local completion date, and historical `NULL`
+    token snapshots never become eligible.
+14. **Reward redemption transitions are atomic and single-charge.** Approval
+    charges the snapshotted cost once; fulfillment never charges; cancellation
+    and refund share one compensating refund key; stale transitions fail
+    without ledger or event mutation. Request snapshots are immutable after
+    creation.
 
 ## Weekly rotation
 

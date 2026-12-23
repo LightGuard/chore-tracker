@@ -277,6 +277,7 @@ def test_successful_claim_creates_an_immutable_one_day_snapshot(tmp_path, monkey
         "chore_name": "Bathroom",
         "chore_description": "Scrub the bathroom",
         "chore_weight": 2,
+        "chore_token_value": 0,
         "claimed_at": payload["claimed_at"],
         "is_completed": False,
     }
@@ -536,3 +537,53 @@ def test_competing_claims_create_exactly_one_one_day_assignment(tmp_path):
             "2026-11-25",
         )
     ]
+
+
+def test_claim_captures_live_token_value_and_preserves_legacy_null(
+    tmp_path, monkeypatch
+):
+    client, database_path = prepare_client(tmp_path, monkeypatch)
+    catalog = seed_catalog(database_path)
+    with connect(database_path) as connection:
+        connection.execute(
+            "UPDATE chores SET token_value = 5 WHERE id = ?",
+            (catalog.chores["Bathroom"],),
+        )
+
+    response = client.post(
+        f"/family-members/{catalog.alex}/claimed-chores",
+        json={"chore_id": catalog.chores["Bathroom"]},
+    )
+    assert response.status_code == 201
+    assert response.json()["chore_token_value"] == 5
+
+    with connect(database_path) as connection:
+        connection.execute(
+            "UPDATE chores SET token_value = 9 WHERE id = ?",
+            (catalog.chores["Bathroom"],),
+        )
+        legacy_id = connection.execute(
+            """INSERT INTO daily_chore_claims
+               (family_member_id, chore_id, claim_date, week_start, week_end,
+                chore_name_snapshot, chore_description_snapshot,
+                chore_weight_snapshot, chore_token_value_snapshot, claimed_at)
+               VALUES (?, ?, '2026-11-24', ?, ?, 'Bathroom',
+                       'Scrub the bathroom', 2, NULL, '2026-11-24T10:00:00Z')""",
+            (
+                catalog.zoe,
+                catalog.chores["Bathroom"],
+                WEEK_START,
+                WEEK_END,
+            ),
+        ).lastrowid
+
+    listed = client.get(f"/family-members/{catalog.alex}/claimed-chores").json()
+    assert listed["claims"][0]["chore_token_value"] == 5
+
+    with connect(database_path) as connection:
+        legacy = connection.execute(
+            """SELECT chore_token_value_snapshot FROM daily_chore_claims
+               WHERE id = ?""",
+            (legacy_id,),
+        ).fetchone()
+    assert legacy["chore_token_value_snapshot"] is None

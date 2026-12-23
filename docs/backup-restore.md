@@ -1,10 +1,12 @@
 # Backup and restore
 
 The SQLite database is the only durable application state. A backup restores
-the family and chore catalog, administrator records and passkey metadata, the
-rotation anchor, all weekly assignments and checklist snapshots, every daily
+the family and chore catalog (including live chore token values), administrator
+records and passkey metadata, the rotation anchor, all weekly assignments and
+checklist snapshots (including nullable token snapshots), every daily
 completion, every weekly report and day snapshot, every report reward record,
-and the rollover checkpoint.
+the immutable token ledger, reward catalog, reward redemption projections and
+ordered redemption audit events, and the rollover checkpoint.
 
 Private passkey keys are not in the database; they stay on the authenticator.
 Restoring a database restores the credential records that were present when the
@@ -312,15 +314,17 @@ The script:
 
 1. creates a temporary database from the current migrations;
 2. seeds two children, three chores, two weeks of assignments, daily
-   completions, a finalized weekly report with a reward record, and a rollover
-   checkpoint;
+   completions, a finalized weekly report with a reward record, a rollover
+   checkpoint, two rewards, representative token ledger rows (chore award,
+   charge, refund, and administrator adjustment), and refunded plus pending
+   reward redemptions with ordered audit events;
 3. backs up with SQLite's online backup API and validates integrity;
 4. renames the source database to simulate loss;
 5. restores the backup;
-6. compares a deterministic fingerprint of all history tables, including report
-   reward records, between the backup and restored database;
-7. asserts assignment, completion, report entry/day, reward, and checkpoint
-   counts; and
+6. compares a deterministic fingerprint of all history and token-economy tables
+   between the backup and restored database;
+7. asserts assignment, completion, report entry/day, report reward, token
+   ledger, reward, redemption, event, and checkpoint counts; and
 8. reads the restored report and its reward through the application service.
 
 Expected output:
@@ -338,6 +342,8 @@ Backup and restore verification passed
   report reward rows: 1
   report totals: 10/14 completed days
   rollover checkpoint: 2026-11-23
+  token transactions: 4, rewards: 2
+  reward redemptions: 2 (5 audit events)
   data fingerprint: ...
 ```
 
@@ -352,7 +358,10 @@ secret and is not used for encryption.
 2. Sign in as an administrator and confirm the expected reports are listed.
 3. Open a report and spot-check the week, entries, daily statuses, and reward
    state. Reward records appear in the report detail view's **Reward** column.
-4. Select a child and verify the current assignment and history.
+4. Select a child and verify the current assignment and history. On the child
+   Rewards view, confirm the visible token balance, reward requests, and token
+   history match expectations; a restore returns the immutable ledger, reward
+   catalog, and redemption audit events exactly as backed up.
 5. Expect the scheduler to catch up any Mondays that were missed between the
    backup and the restore. This is safe and idempotent; the checkpoint prevents
    duplicate assignments and reports. See
@@ -363,6 +372,9 @@ secret and is not used for encryption.
 7. Record the restore time and the backup used. A restore deliberately loses
    data created after the backup; communicate that data-loss point to the
    household.
+8. Never repair token balances by editing or deleting ledger rows. The ledger is
+   append-only; use a reasoned administrator adjustment or the appropriate
+   redemption refund transition after the restore if a correction is needed.
 
 ## Upgrades and rollback
 

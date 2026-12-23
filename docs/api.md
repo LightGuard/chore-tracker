@@ -21,7 +21,9 @@ running instance at `/docs`, and the machine-readable schema is at
   return HTTP 422 with FastAPI's structured detail list.
 - Local calendar dates are ISO `YYYY-MM-DD` values interpreted in
   `CHORE_TRACKER_REPORT_TIMEZONE`. Do not send UTC timestamps for completion
-  dates.
+  dates. Token ledger rows expose both a UTC `created_at` timestamp and a
+  household-local `activity_date`; "tokens earned this week" uses the
+  household-local Monday-Sunday week of `activity_date`.
 - ISO timestamps in responses are UTC and end in `Z`.
 - Pagination parameters are validated: `limit` must be within the documented
   range and `offset` must be non-negative.
@@ -77,6 +79,7 @@ week, including immutable chore snapshots and today's checklist state:
   "chore_name": "Kitchen",
   "chore_description": "Reset the kitchen after dinner",
   "chore_weight": 1,
+  "chore_token_value": 2,
   "today": "2026-11-25",
   "checklist_items": [
     { "id": 101, "label": "Wipe counters", "position": 0, "is_required": true, "is_completed": true },
@@ -91,6 +94,11 @@ generated (an integer from 0 to 10; see
 [chore weights](#chore-weight)). It is reward-neutral: the API stores and
 returns it, and consuming frontends decide how it maps to their own rewards.
 Later catalog edits do not change the snapshot.
+
+`chore_token_value` is the nullable token-value snapshot captured for that
+assignment (`null` means the assignment predates the token economy and is
+permanently ineligible for automatic token awards; an integer from 0 upward is
+eligible when it exceeds zero). Later catalog edits never change it.
 
 `is_complete` is true when every required checklist item is complete for
 `today`. Optional items are returned and tracked independently, but they do not
@@ -178,18 +186,21 @@ date. A successful claim returns HTTP 201:
   "chore_name": "Bathroom",
   "chore_description": "Scrub the bathroom",
   "chore_weight": 2,
+  "chore_token_value": 3,
   "claimed_at": "2026-11-25T18:04:12Z",
   "is_completed": false
 }
 ```
 
-The claim snapshots the chore name, description, and weight at claim time; later
-catalog edits do not rewrite it. A claim does not create a weekly assignment,
-alter the rotation, advance the rollover checkpoint, generate a weekly report,
-or affect other days. No administrator approval is required. The child identity
-comes only from the path; a body that names another profile is rejected with
-HTTP 422. `is_completed` is the claim's [done state](#mark-a-claimed-chore-done)
-and starts `false`.
+The claim snapshots the chore name, description, weight, and token value at
+claim time; later catalog edits do not rewrite it. `chore_token_value` is
+nullable because pre-token claims keep `NULL` and never create an automatic
+award. A claim does not create a weekly assignment, alter the rotation, advance
+the rollover checkpoint, generate a weekly report, or affect other days. No
+administrator approval is required. The child identity comes only from the
+path; a body that names another profile is rejected with HTTP 422.
+`is_completed` is the claim's [done state](#mark-a-claimed-chore-done) and starts
+`false`.
 
 A claim is a day-scoped assignment record. It does not add checklist snapshot
 items or weekly completion rows, and it is not included in completion history,
@@ -237,6 +248,7 @@ time and then ID:
       "chore_name": "Bathroom",
       "chore_description": "Scrub the bathroom",
       "chore_weight": 2,
+      "chore_token_value": 3,
       "claimed_at": "2026-11-25T18:04:12Z",
       "is_completed": false
     }
@@ -523,6 +535,131 @@ week, including days with no saved completion rows.
 - An unknown profile returns HTTP 404. A known profile with no assignments
   returns HTTP 200 with an empty page.
 
+### Get a child's token balance and weekly earnings
+
+```http
+GET /family-members/{family_member_id}/tokens
+```
+
+Returns the active child's derived balance and household-local weekly earnings:
+
+```json
+{
+  "family_member_id": 1,
+  "display_name": "Alex",
+  "balance": 12,
+  "tokens_earned_this_week": 5,
+  "week_start": "2026-11-23",
+  "week_end": "2026-11-29"
+}
+```
+
+`balance` is the sum of all ledger amounts for the child and is never stored.
+`tokens_earned_this_week` is the sum of positive `chore_award` entries whose
+household-local `activity_date` falls in the current Monday-Sunday week in
+`CHORE_TRACKER_REPORT_TIMEZONE`; adjustments, reward charges, and refunds do not
+count as earnings. Unknown profiles return HTTP 404; inactive profiles return
+HTTP 409.
+
+### List a child's token history
+
+```http
+GET /family-members/{family_member_id}/token-transactions?limit=50&offset=0
+```
+
+Returns ledger entries newest first (`created_at`, then `id`), with
+`balance_after` derived from the immutable ordered ledger:
+
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "family_member_id": 1,
+      "amount": 2,
+      "transaction_type": "chore_award",
+      "description": "Kitchen completed on 2026-11-25",
+      "activity_date": "2026-11-25",
+      "created_at": "2026-11-25T18:04:12.000Z",
+      "source_type": "weekly_assignment",
+      "source_id": "42",
+      "actor_administrator_id": null,
+      "actor_administrator_email": null,
+      "balance_after": 12
+    }
+  ],
+  "total": 5,
+  "limit": 50,
+  "offset": 0
+}
+```
+
+`amount` is signed and non-zero. Transaction types are `chore_award`,
+`reward_redemption`, `admin_adjustment`, and `redemption_refund`.
+`activity_date` is the household-local reporting date; `created_at` is UTC. The
+page size is 1-100 (default 50) and `offset` is non-negative. Unknown profiles
+return HTTP 404; inactive profiles return HTTP 409.
+
+### List active rewards for a child
+
+```http
+GET /family-members/{family_member_id}/available-rewards
+```
+
+Returns active catalog rewards ordered by `sort_order` then `id`:
+
+```json
+{
+  "rewards": [
+    {
+      "id": 2,
+      "name": "Movie night",
+      "description": "Pick a film.",
+      "token_cost": 5,
+      "is_active": true,
+      "sort_order": 0
+    }
+  ]
+}
+```
+
+Inactive rewards are excluded. Unknown profiles return HTTP 404; inactive
+profiles return HTTP 409. Child-facing token endpoints require no administrator
+session and keep the household trust model.
+
+### List a child's reward requests
+
+```http
+GET /family-members/{family_member_id}/reward-redemptions?limit=50&offset=0
+```
+
+Returns the selected child's requests newest first with `items`, `total`,
+`limit`, `offset`, and the same redemption shape shown under
+[administrator redemption transitions](#administrator-redemption-transitions).
+Request snapshots preserve the reward name, description, and cost from request
+time; events are ordered oldest first. Unknown profiles return HTTP 404 and
+inactive profiles HTTP 409.
+
+### Request a reward
+
+```http
+POST /family-members/{family_member_id}/reward-redemptions
+Content-Type: application/json
+
+{ "reward_id": 2 }
+```
+
+Creates a pending request and its initial audit event in one immediate SQLite
+transaction, and returns HTTP 201 with the pending redemption record. Requesting a
+reward checks that the child and reward are active and that the current balance
+is at least the reward cost, but it neither charges nor reserves tokens; a
+successful request leaves the balance unchanged. Reward name, description, and
+cost are snapshotted. At most one pending request exists per child and reward: a
+repeat while pending returns HTTP 409, while a resolved request does not block a
+new one. Unknown child or reward returns HTTP 404; inactive child, inactive
+reward, insufficient balance, or duplicate pending request returns HTTP 409;
+invalid or extra fields return HTTP 422.
+
 ## Theme endpoints
 
 ### List the theme catalog
@@ -705,17 +842,21 @@ Create body:
   "description": "Reset the kitchen after dinner",
   "weight": 2,
   "classification": "primary",
-  "minimum_age": 12
+  "minimum_age": 12,
+  "token_value": 2
 }
 ```
 
 `classification` is required on create and must be `primary`, `secondary`, or
 `tertiary`. `minimum_age` is optional on create and update: send a whole
 number from 0 to 120 to set or change it, and send `null` on update to clear
-it (one of the only fields that accepts `null`). Chore responses include
-`minimum_age` (`null` when unset). Fractions, booleans, strings, and values
-outside 0-120 are rejected with HTTP 422. See
-[minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
+it (one of the only fields that accepts `null`). Chore responses include `minimum_age` (`null` when unset). Fractions, booleans, strings, and values
+outside 0-120 are rejected with HTTP 422. See [minimum-age eligibility](weekly-rotation.md#minimum-age-eligibility).
+`token_value` defaults to `0` and must be a non-negative whole number
+within the SQLite integer range; booleans, fractions, and negative values
+are rejected with HTTP 422. `0` earns no tokens and means ordinary family
+responsibility, not a paid chore. Existing assignments keep their saved snapshot
+when the live value changes.
 
 New chores are always created inactive. A chore cannot be activated until it has
 at least one active checklist item, and an active chore must be deactivated
@@ -776,6 +917,24 @@ Every chore carries a reward-neutral weight:
   is responsible for mapping the shared weight to its own reward system; this
   domain only stores and returns the value. Sticker Club's mapping lives in
   [Sticker Club v2](themes.md#sticker-club-v2).
+
+### Chore token value
+
+Every chore carries a non-negative integer token value:
+
+- New chores default to `0`. `0` earns no tokens and means ordinary family
+  responsibility; it is not an unconfigured or paid chore.
+- `POST /chores` and `PATCH /chores/{chore_id}` accept `token_value`; chore
+  create, list, get, and update responses include it. Booleans, fractional
+  numbers, strings, and negative values are rejected with HTTP 422; values must
+  fit SQLite/API integer bounds.
+- The live value is copied into the immutable token snapshot when weekly
+  assignments are generated or a one-day claim is created. Changing it affects
+  later generated weeks and new claims, never existing assignments or claims.
+  Assignments and claims created before tokens existed keep `NULL` snapshots and
+  never create automatic awards.
+- Token value is separate from chore weight, Quest XP, Sticker Club counts, and
+  weekly report reward flags.
 
 ### Chore classification
 
@@ -839,6 +998,7 @@ A newly generated week returns HTTP 201:
       "chore_id": 3,
       "chore_name": "Kitchen",
       "chore_weight": 2,
+      "chore_token_value": 2,
       "week_start": "2026-11-23",
       "week_end": "2026-11-29"
     }
@@ -849,8 +1009,9 @@ A newly generated week returns HTTP 201:
 An existing week returns HTTP 200 with the same shape and
 `"status": "already_exists"`. No assignment rows or snapshots are changed.
 
-Each assignment echoes the chore weight snapshot captured for that week. Weight
-changes made after generation affect later weeks only.
+Each assignment echoes the chore weight and nullable `chore_token_value`
+snapshots captured for that week. Weight and token-value changes made after
+generation affect later weeks only.
 
 Only Primary chores are eligible for the rotation. A chore with a minimum age
 is assigned only to an eligible child; when no active child meets it, the
@@ -1003,6 +1164,180 @@ non-positive entry ids, or entry ids beyond SQLite's signed 64-bit range return
 HTTP 422. The endpoint requires an administrator session and a trusted origin:
 unauthenticated requests return 401 and untrusted origins return 403. Reward
 rows are append-only and never modify the report snapshot.
+
+## Administrator token economy endpoints
+
+All administrator token endpoints require the `chore_tracker_session` cookie;
+mutations also require the trusted `Origin` header described in
+[Conventions](#conventions). Missing or invalid sessions return HTTP 401 and
+missing or untrusted origins return HTTP 403.
+
+### List active balances
+
+```http
+GET /token-balances
+```
+
+Returns active children ordered by case-insensitive display name then ID:
+
+```json
+[
+  { "family_member_id": 1, "display_name": "Alex", "balance": 8 }
+]
+```
+
+Inactive children are excluded from active balances but their ledger and
+redemption history remains browsable.
+
+### Browse the token ledger
+
+```http
+GET /token-transactions?family_member_id=1&start_date=2026-11-01&end_date=2026-11-30&transaction_type=chore_award&limit=50&offset=0
+```
+
+Returns the same paginated ledger page shape as the child endpoint, with all
+filters optional. `family_member_id` accepts existing active or inactive
+children; unknown child filters return HTTP 404. `start_date` and `end_date`
+filter the household-local `activity_date` inclusively; a start after end
+returns HTTP 422. `transaction_type` accepts the four ledger types. Entries
+include administrator actor id and email when an administrator acted. Limit is
+1-100 (default 50) and offset is non-negative.
+
+### Reward catalog
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/rewards` | List all rewards, including inactive, ordered by `sort_order`, then `id` |
+| `POST` | `/rewards` | Create a reward |
+| `PATCH` | `/rewards/{reward_id}` | Edit a reward |
+| `PUT` | `/rewards/order` | Reorder the complete reward catalog |
+
+Create body:
+
+```json
+{
+  "name": "Movie night",
+  "description": "Pick a film.",
+  "token_cost": 5,
+  "is_active": true
+}
+```
+
+Update body accepts any of `name`, `description`, `token_cost`, and `is_active`;
+at least one field is required and nulls are rejected. Reward names are trimmed
+and non-empty, descriptions are trimmed, and `token_cost` is a strict positive
+integer within SQLite/API bounds; booleans, fractions, strings, zero, and
+negative costs are rejected with HTTP 422. New rewards append to the end of the
+ordering. A reward response includes `id`, `name`, `description`, `token_cost`,
+`is_active`, and `sort_order`.
+
+Reorder body must contain every reward ID exactly once and nothing else:
+
+```json
+{ "ordered_reward_ids": [3, 1, 2] }
+```
+
+Duplicate, missing, extra, unknown, or non-positive IDs return HTTP 422. Editing
+or deactivating a reward never rewrites existing redemption snapshots, and an
+already-pending request may still be approved after deactivation. There is no
+reward delete path.
+
+### Create a reasoned token adjustment
+
+```http
+POST /token-adjustments
+Content-Type: application/json
+
+{
+  "family_member_id": 1,
+  "amount": 5,
+  "reason": "Helped with the garage"
+}
+```
+
+In one immediate transaction, validates an active child, derives the previous
+balance, rejects deductions that would make the balance negative, appends a
+unique `admin_adjustment:{uuid}` ledger row with the acting administrator and
+local activity date, and returns HTTP 201:
+
+```json
+{
+  "transaction": {
+    "id": 9,
+    "family_member_id": 1,
+    "amount": 5,
+    "transaction_type": "admin_adjustment",
+    "description": "Helped with the garage",
+    "activity_date": "2026-11-25",
+    "created_at": "2026-11-25T19:00:00Z",
+    "source_type": null,
+    "source_id": null,
+    "actor_administrator_id": 1,
+    "actor_administrator_email": "admin@example.test",
+    "balance_after": 12
+  },
+  "previous_balance": 7,
+  "new_balance": 12,
+  "reason": "Helped with the garage"
+}
+```
+
+`amount` is a strict non-zero signed integer within SQLite/API bounds (booleans,
+fractions, strings, and zero are rejected with HTTP 422). `reason` is trimmed
+and required. Unknown children return HTTP 404; inactive children and
+insufficient deductions return HTTP 409. A failed request never inserts a ledger
+row. There is no separate preview/commit protocol; the administrator UI confirms
+before sending this request.
+
+### List reward redemptions
+
+```http
+GET /reward-redemptions?family_member_id=1&status=pending&limit=50&offset=0
+```
+
+Returns the queue newest first with `items`, `total`, `limit`, `offset`. Filters
+are optional; unknown child filters return HTTP 404, invalid statuses return
+HTTP 422, and inactive children remain visible for resolving requests pending
+when they were deactivated. Each item includes `id`, `family_member_id`,
+`family_member_name`, `reward_id`, snapshotted `reward_name`,
+`reward_description`, `token_cost`, `status`, `requested_at`, `updated_at`,
+nullable `approved_at`, `rejected_at`, `fulfilled_at`, `cancelled_at`,
+`refunded_at`, nullable `decision_reason` and `decision_administrator_id`, and
+ordered `events` (`id`, `from_status`, `to_status`, `administrator_id`,
+`administrator_email`, `reason`, `created_at`).
+
+### Administrator redemption transitions
+
+| Method | Path | Body | Allowed current state | Effect |
+| --- | --- | --- | --- | --- |
+| `POST` | `/reward-redemptions/{id}/approval` | none | `pending` | Recheck affordability, append `-token_cost` charge, move to `approved` |
+| `POST` | `/reward-redemptions/{id}/rejection` | `{"reason":"..."}` | `pending` | Require trimmed explanation; move to `rejected`, no charge |
+| `POST` | `/reward-redemptions/{id}/fulfillment` | none | `approved` | Move to `fulfilled`, no second charge |
+| `POST` | `/reward-redemptions/{id}/cancellation` | none | `approved` | Append one `+token_cost` compensating refund, move to `cancelled` |
+| `POST` | `/reward-redemptions/{id}/refund` | none | `fulfilled` | Append one `+token_cost` compensating refund, move to `refunded` |
+
+Each transition runs in one `BEGIN IMMEDIATE` transaction that reloads the
+current projection, compares state, rechecks balance for approval, appends the
+deterministic ledger effect when applicable, updates the projection, and appends
+one actor/timestamp/reason event before commit. Ledger keys are
+`reward_redemption:{redemption_id}:charge` and
+`reward_redemption:{redemption_id}:refund`; cancellation and refund share the
+refund key so an approved or fulfilled request can never be refunded twice.
+Retaining original ledger rows is required; refunds never delete charges.
+
+Repeating the current-state operation (approval while approved, rejection while
+rejected, fulfillment while fulfilled, cancellation while cancelled, refund
+while refunded) returns HTTP 200 with the current record and creates no new
+ledger entry or event. Other stale transitions return HTTP 409 with
+`That redemption cannot change from its current status`. Approving without
+enough current tokens returns HTTP 409 without modifying the projection or
+ledger. Missing redemptions return HTTP 404, invalid IDs or blank/overlong
+rejection explanations return HTTP 422. The endpoints return the updated
+redemption record including ordered events.
+
+Token rewards are separate from [weekly report rewards](#mark-a-report-entry-rewarded):
+report reward flags are append-only audit records on report entries and never
+create or modify token ledger entries.
 
 ## Health endpoints
 

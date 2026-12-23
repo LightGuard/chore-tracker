@@ -41,6 +41,7 @@ import {
 import { useThemeCatalog } from "../theme/useThemeCatalog";
 import { FamilyCompletionHistory } from "./FamilyCompletionHistory";
 import { ChoreClaims } from "./ChoreClaims";
+import { FamilyTokenPanel } from "./FamilyTokenPanel";
 import { claimWeightLabelFor } from "./claimsPresentation";
 import {
   getActiveFamilyMembers,
@@ -138,6 +139,7 @@ export function FamilyChorePage() {
   const [saveError, setSaveError] = useState("");
   const [statsRefreshKey, setStatsRefreshKey] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [view, setView] = useState<"chores" | "rewards">("chores");
   const restored = useRef(false);
 
   useEffect(() => {
@@ -172,6 +174,7 @@ export function FamilyChorePage() {
       setThemeError("");
       setFailedThemeId("");
       setSaveError("");
+      setView("chores");
 
       const hasSavedTheme =
         member.theme_id !== null &&
@@ -506,7 +509,42 @@ export function FamilyChorePage() {
                 />
               )}
 
-              {!firstTimePicker && !switchOpen && (
+              {!firstTimePicker && !switchOpen && selectedMember && (
+                <div
+                  className="family-view-switch"
+                  role="group"
+                  aria-label="Choose chores or rewards"
+                >
+                  <button
+                    type="button"
+                    className={`family-view-button${view === "chores" ? " active" : ""}`}
+                    aria-pressed={view === "chores"}
+                    onClick={() => setView("chores")}
+                  >
+                    Chores
+                  </button>
+                  <button
+                    type="button"
+                    className={`family-view-button${view === "rewards" ? " active" : ""}`}
+                    aria-pressed={view === "rewards"}
+                    onClick={() => setView("rewards")}
+                  >
+                    Rewards
+                  </button>
+                </div>
+              )}
+
+              {!firstTimePicker && !switchOpen && view === "rewards" && selectedMember && (
+                <View className="assignment-stack">
+                  <FamilyTokenPanel
+                    key={selectedMember.id}
+                    familyMemberId={selectedMember.id}
+                    displayName={selectedMember.display_name}
+                  />
+                </View>
+              )}
+
+              {!firstTimePicker && !switchOpen && view === "chores" && (
                 <View className="assignment-stack">
                   {assignmentStatus === "idle" && (
                     <Alert color="neutral" title="Select a child">

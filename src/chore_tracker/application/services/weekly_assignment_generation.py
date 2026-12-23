@@ -33,6 +33,7 @@ class WeeklyAssignment:
     chore_name: str
     chore_description: str
     chore_weight: int
+    chore_token_value: int | None
     checklist_items: tuple[AssignmentChecklistSnapshot, ...]
 
 

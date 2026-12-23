@@ -69,6 +69,7 @@ function assignment(overrides: Partial<CurrentAssignment> = {}): CurrentAssignme
     chore_name: "Kitchen",
     chore_description: "Wipe and sweep after dinner.",
     chore_weight: 1,
+    chore_token_value: 0,
     today: "2026-11-25",
     checklist_items: [
       { id: 11, label: "Wipe counters", position: 0, is_required: true, is_completed: false },

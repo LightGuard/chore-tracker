@@ -22,6 +22,7 @@ export function App() {
           <Route path="/admin" element={<AdminPage />} />
           <Route path="/admin/reports" element={<AdminPage />} />
           <Route path="/admin/reports/:weekStart" element={<AdminPage />} />
+          <Route path="/admin/tokens" element={<AdminPage />} />
           <Route path="/admin/enroll" element={<AdminPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>

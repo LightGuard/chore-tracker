@@ -40,6 +40,7 @@ class AssignmentSummary(BaseModel):
     chore_id: int
     chore_name: str
     chore_weight: int
+    chore_token_value: int | None
     week_start: date
     week_end: date
 
@@ -66,6 +67,7 @@ def _summary(assignment: WeeklyAssignment) -> AssignmentSummary:
         chore_id=assignment.chore_id,
         chore_name=assignment.chore_name,
         chore_weight=assignment.chore_weight,
+        chore_token_value=assignment.chore_token_value,
         week_start=assignment.week_start,
         week_end=assignment.week_end,
     )
