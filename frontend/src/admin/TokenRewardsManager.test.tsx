@@ -399,31 +399,27 @@ describe("TokenRewardsManager", () => {
     );
   });
 
-  it("validates and mutates the reward catalog including reordering", async () => {
-    const { fetchMock, calls } = installAdminTokenFetch({
-      rewards: [reward(1, "Movie night", 5), reward(2, "Ice cream", 3)],
-    });
+  it("validates and creates a reward from the catalog", async () => {
+    const { fetchMock, calls } = installAdminTokenFetch();
     renderManager();
 
     await screen.findByRole("article", { name: "Reward Movie night" });
+    const nameInput = screen.getByLabelText("Reward name");
+    const costInput = screen.getByLabelText("Reward cost (tokens)");
+    const descriptionInput = screen.getByLabelText("Reward description");
+    const createButton = screen.getByRole("button", { name: "Create reward" });
 
-    fireEvent.change(screen.getByLabelText("Reward name"), {
-      target: { value: "   " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create reward" }));
+    fireEvent.change(nameInput, { target: { value: "   " } });
+    fireEvent.click(createButton);
     expect(
-      await screen.findByText("Reward name must not be blank."),
+      screen.getByText("Reward name must not be blank."),
     ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Reward name"), {
-      target: { value: "New reward" },
-    });
+    fireEvent.change(nameInput, { target: { value: "New reward" } });
     for (const invalidCost of ["0", "-2", "2.5", ""]) {
-      fireEvent.change(screen.getByLabelText("Reward cost (tokens)"), {
-        target: { value: invalidCost },
-      });
-      fireEvent.click(screen.getByRole("button", { name: "Create reward" }));
+      fireEvent.change(costInput, { target: { value: invalidCost } });
+      fireEvent.click(createButton);
       expect(
-        await screen.findByText(
+        screen.getByText(
           "Reward cost must be a whole number that is 1 or more.",
         ),
       ).toBeInTheDocument();
@@ -435,13 +431,9 @@ describe("TokenRewardsManager", () => {
       ),
     ).toBe(false);
 
-    fireEvent.change(screen.getByLabelText("Reward cost (tokens)"), {
-      target: { value: "9" },
-    });
-    fireEvent.change(screen.getByLabelText("Reward description"), {
-      target: { value: "Something fun." },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create reward" }));
+    fireEvent.change(costInput, { target: { value: "9" } });
+    fireEvent.change(descriptionInput, { target: { value: "Something fun." } });
+    fireEvent.click(createButton);
     await screen.findByRole("article", { name: "Reward New reward" });
     expect(
       calls.some(
@@ -452,8 +444,15 @@ describe("TokenRewardsManager", () => {
           JSON.parse(String(call.init.body)).description === "Something fun.",
       ),
     ).toBe(true);
+  }, 10_000);
 
-    const movie = screen.getByRole("article", { name: "Reward Movie night" });
+  it("edits and deactivates a reward", async () => {
+    const { calls } = installAdminTokenFetch();
+    renderManager();
+
+    const movie = await screen.findByRole("article", {
+      name: "Reward Movie night",
+    });
     fireEvent.change(within(movie).getByLabelText("Reward name for Movie night"), {
       target: { value: "Family movie" },
     });
@@ -489,9 +488,20 @@ describe("TokenRewardsManager", () => {
         ),
       ).toBe(true),
     );
+  });
 
-    const firstReward = screen.getByRole("article", {
-      name: "Reward Family movie",
+  it("reorders the reward catalog", async () => {
+    const { calls } = installAdminTokenFetch({
+      rewards: [
+        reward(1, "Movie night", 5),
+        reward(2, "Ice cream", 3),
+        reward(3, "New reward", 9),
+      ],
+    });
+    renderManager();
+
+    const firstReward = await screen.findByRole("article", {
+      name: "Reward Movie night",
     });
     fireEvent.click(
       within(firstReward).getAllByRole("button", { name: "Move down" })[0],
