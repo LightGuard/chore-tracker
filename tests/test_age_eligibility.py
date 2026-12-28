@@ -142,6 +142,20 @@ def test_planner_respects_one_chore_per_child_and_one_child_per_chore():
     assert result == [(1, 1), (2, 2), (3, 3)]
 
 
+def test_planner_never_duplicates_chore_when_children_outnumber_chores_with_ages():
+    members = [
+        _member(1, "Alex", date(2012, 1, 1)),
+        _member(2, "Sam", date(2012, 1, 1)),
+        _member(3, "Zoe", date(2012, 1, 1)),
+    ]
+    chores = [_chore(1, "Bathroom", 12), _chore(2, "Kitchen", 12)]
+
+    result = _pairs(members, chores)
+
+    assert result == [(1, 1), (2, 2)]
+    assert len({chore for _, chore in result}) == len(result)
+
+
 def test_planner_birthday_on_generation_date_meets_minimum_age():
     members = [_member(1, "Alex", date(2018, 11, 25))]
     chores = [_chore(1, "Bathroom", 8)]

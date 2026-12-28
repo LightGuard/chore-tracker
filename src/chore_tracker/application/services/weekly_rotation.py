@@ -145,7 +145,7 @@ def plan_weekly_assignments(
     for index, member in enumerate(active_members):
         preferred_index = (week_index + index) % chore_count
         preferred = eligible_chores[preferred_index]
-        if is_eligible(member, preferred):
+        if preferred.id not in assigned_chore_ids and is_eligible(member, preferred):
             planned[member.id] = preferred.id
             assigned_chore_ids.add(preferred.id)
         else:
